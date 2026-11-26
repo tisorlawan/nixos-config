@@ -43,6 +43,25 @@ class Priority(unittest.TestCase):
         stats['limited']['usable'] = False
         self.assertEqual(priority.desired_priorities(stats), {'a': 10, 'b': 20, 'limited': 0})
 
+    def test_one_failed_lookup_leaves_every_priority_of_the_provider_unchanged(self):
+        accounts = {'claude-a': account('claude-a'), 'claude-b': account('claude-b', error='Sign-in expired.')}
+
+        with tempfile.TemporaryDirectory() as directory:
+            files = {
+                name: Path(directory, f'{name}.json')
+                for name in accounts
+            }
+            files['claude-a'].write_bytes(json.dumps({'type': 'claude', 'priority': 30}).encode())
+            files['claude-b'].write_bytes(json.dumps({'type': 'claude', 'priority': 20}).encode())
+            originals = {name: path.read_bytes() for name, path in files.items()}
+
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                result = priority.update_provider('claude', accounts, directory, dry_run=False)
+
+            self.assertEqual(result, (0, 1))
+            self.assertIn('all claude priorities left unchanged', output.getvalue())
+            self.assertEqual({name: path.read_bytes() for name, path in files.items()}, originals)
+
     def test_dry_run_uses_one_local_get_and_does_not_write_auth_files(self):
         requests = []
         document = {'accounts': [account()]}

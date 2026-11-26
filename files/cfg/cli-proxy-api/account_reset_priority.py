@@ -10,7 +10,10 @@ rewrites "priority" so that:
   * usable accounts are ranked by weekly reset time, soonest first, with the
     5-hour reset as a tie-breaker, so quota that is about to expire is used first;
   * accounts at their 5-hour or weekly limit drop to priority 0;
-  * accounts whose usage lookup fails keep their current priority.
+  * if any enabled account's usage lookup fails, every account of that provider
+    keeps its current priority. Ranking only the accounts that answered would
+    order them without knowing where the failed accounts belong, which demotes
+    the best account or ties it with an account in an unknown state.
 
 Supported providers: Codex and Claude. The quota service owns provider reads and cooldowns.
 
@@ -160,6 +163,11 @@ def update_provider(provider, accounts, auth_dir, dry_run):
         except (TypeError, ValueError) as e:
             failures += 1
             print(f"{name}: usage lookup failed: {e}; priority left as {current[name]}")
+
+    if failures:
+        print(f"{provider}: {failures} usage lookup(s) failed; all {provider} priorities left unchanged")
+
+        return 0, failures
 
     changed = 0
     for name, prio in desired_priorities(stats).items():

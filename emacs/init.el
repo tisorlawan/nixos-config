@@ -204,11 +204,6 @@ Relative to the project root when ABSOLUTE is nil, absolute otherwise."
   ;; query immediately at the third symbol character.
   (global-completion-preview-mode -1)
 
-  (when (window-system)
-    (tool-bar-mode -1)
-    (menu-bar-mode -1)
-    (scroll-bar-mode -1))
-
   ;; @appearance
   (my/reset-font)
   ;; Let HarfBuzz shape common programming operators as font ligatures.

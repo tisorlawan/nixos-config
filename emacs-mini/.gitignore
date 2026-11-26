@@ -3,3 +3,4 @@
 !/.gitignore
 !/early-init.el
 !/init.el
+!/lisp/

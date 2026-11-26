@@ -19,3 +19,9 @@
         (append file-name-handler-alist my/startup-file-name-handler-alist)))
 
 (add-hook 'emacs-startup-hook #'my/restore-startup-performance-settings)
+
+;; Turn off the bars before the first frame appears, so they never flash and
+;; frames created later by a daemon don't get them either.
+(tool-bar-mode -1)
+(menu-bar-mode -1)
+(scroll-bar-mode -1)

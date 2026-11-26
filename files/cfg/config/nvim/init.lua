@@ -2,6 +2,8 @@ vim.g.mapleader = " "
 vim.g.maplocalleader = "  "
 -- Let Dirvish own directory buffers; the built-in browser makes them read-only.
 vim.g.loaded_nvim_dir_plugin = true
+-- Dirvish and `:e` completion both skip names matching 'wildignore'.
+vim.opt.wildignore:append("__pycache__")
 
 vim.opt.number = true
 vim.opt.relativenumber = true
@@ -97,19 +99,31 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 })
 
 -- A virtual line marks EOF without adding a blank line to the file.
+-- `SPC t e` shows or hides it in every buffer.
 local eof_namespace = vim.api.nvim_create_namespace("eof_marker")
 local eof_marker = {
 	id = 1,
-	virt_lines = { { { "[EOF] ----------------", "Comment" } } },
+	virt_lines = { { { "[EOF] ---------------------------------------", "Comment" } } },
 }
+local eof_marker_enabled = true
 local function update_eof_marker(event)
 	local buf = event.buf
-	if vim.bo[buf].buftype ~= "" then
+	if not eof_marker_enabled or vim.bo[buf].buftype ~= "" then
 		vim.api.nvim_buf_clear_namespace(buf, eof_namespace, 0, -1)
 		return
 	end
 	vim.api.nvim_buf_set_extmark(buf, eof_namespace, vim.api.nvim_buf_line_count(buf) - 1, 0, eof_marker)
 end
+vim.keymap.set("n", "<leader>te", function()
+	eof_marker_enabled = not eof_marker_enabled
+
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) then
+			update_eof_marker({ buf = buf })
+		end
+	end
+	vim.notify("EOF marker " .. (eof_marker_enabled and "on" or "off"))
+end, { desc = "Toggle EOF marker" })
 vim.api.nvim_create_autocmd({ "BufEnter", "TextChanged", "TextChangedI", "TextChangedP" }, {
 	group = editing_feedback,
 	callback = update_eof_marker,
@@ -212,7 +226,65 @@ vim.api.nvim_create_autocmd("FileType", {
 	desc = "Org reading-room display",
 })
 
+-- Where Cargo and rustup keep dependency and standard library sources. Go to definition opens
+-- files there, and they belong to the rust-analyzer already running, not a new one.
+local rust_library_dirs = {
+	(vim.env.CARGO_HOME or vim.env.HOME .. "/.cargo") .. "/registry/src",
+	(vim.env.CARGO_HOME or vim.env.HOME .. "/.cargo") .. "/git/checkouts",
+	(vim.env.RUSTUP_HOME or vim.env.HOME .. "/.rustup") .. "/toolchains",
+}
+
+-- Runs one rust-analyzer per Cargo workspace: the root is the workspace that
+-- `cargo metadata` reports for the nearest Cargo.toml, so member crates share it.
+-- A file outside any Cargo project roots at rust-project.json or .git, or runs
+-- alone (single-file mode) when it has neither.
+local function rust_root_dir(bufnr, on_dir)
+	local file = vim.api.nvim_buf_get_name(bufnr)
+
+	for _, dir in ipairs(rust_library_dirs) do
+		if vim.startswith(file, dir .. "/") then
+			local running = vim.lsp.get_clients({ name = "rust_analyzer" })[1]
+			if running then
+				on_dir(running.root_dir)
+
+				return
+			end
+		end
+	end
+
+	local crate = vim.fs.root(file, "Cargo.toml")
+	if not crate then
+		on_dir(vim.fs.root(file, { "rust-project.json", ".git" }))
+
+		return
+	end
+
+	local metadata_cmd = { "cargo", "metadata", "--no-deps", "--format-version", "1" }
+	vim.system(metadata_cmd, { cwd = crate, text = true }, function(result)
+		local ok, metadata = pcall(vim.json.decode, result.stdout or "")
+		local root = result.code == 0 and ok and metadata.workspace_root or crate
+		vim.schedule(function()
+			on_dir(root)
+		end)
+	end)
+end
+
 local lsp_servers = {
+	{
+		name = "rust_analyzer",
+		binary = "rust-analyzer",
+		config = {
+			cmd = { "rust-analyzer" },
+			filetypes = { "rust" },
+			root_dir = rust_root_dir,
+			settings = {
+				["rust-analyzer"] = {
+					-- Show Clippy's lints, not only compiler errors, after each save.
+					check = { command = "clippy" },
+				},
+			},
+		},
+	},
 	{
 		name = "clangd",
 		binary = "clangd",
@@ -230,12 +302,13 @@ local lsp_servers = {
 		},
 	},
 	{
-		name = "pyright",
-		binary = "pyright-langserver",
+		name = "ty",
+		binary = "ty",
 		config = {
-			cmd = { "pyright-langserver", "--stdio" },
+			cmd = { "ty", "server" },
 			filetypes = { "python" },
 			root_markers = {
+				"ty.toml",
 				"pyproject.toml",
 				"setup.py",
 				"setup.cfg",
@@ -244,12 +317,9 @@ local lsp_servers = {
 				".git",
 			},
 			settings = {
-				pyright = {
-					analysis = {
-						autoImportCompletions = false,
-						autoSearchPaths = false,
-						useLibraryCodeForTypes = false,
-						diagnosticMode = "openFilesOnly",
+				ty = {
+					completions = {
+						autoImport = false,
 					},
 				},
 			},
@@ -309,6 +379,25 @@ local function diagnostics_visible(bufnr)
 	return diagnostics_enabled and not vim.bo[bufnr].modified
 end
 
+-- Every diagnostic float opens here so `SPC y l` can find it by the `diagnostic_float` marker.
+local function open_diagnostic_float(opts)
+	local _, win = vim.diagnostic.open_float(opts)
+	if win then
+		vim.w[win].diagnostic_float = true
+	end
+end
+
+-- Text of the open diagnostic float, without the "Diagnostics:" header line, or nil if none is open.
+local function open_diagnostic_float_text()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if vim.w[win].diagnostic_float then
+			local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 1, -1, false)
+
+			return table.concat(lines, "\n")
+		end
+	end
+end
+
 vim.api.nvim_create_autocmd("LspAttach", {
 	callback = function(event)
 		local function map(key, action, desc)
@@ -328,7 +417,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 			vim.diagnostic.jump({
 				count = count,
 				on_jump = function()
-					vim.diagnostic.open_float({
+					open_diagnostic_float({
 						bufnr = event.buf,
 						border = "single",
 						scope = "cursor",
@@ -350,23 +439,33 @@ vim.api.nvim_create_autocmd("LspAttach", {
 	desc = "Configure LSP buffer mappings",
 })
 
+-- The language server that formats each filetype on save. rust-analyzer formats with rustfmt.
+local format_on_save_servers = {
+	python = "ruff",
+	rust = "rust_analyzer",
+}
+
 vim.api.nvim_create_autocmd("BufWritePre", {
-	group = vim.api.nvim_create_augroup("python_format_on_save", { clear = true }),
+	group = vim.api.nvim_create_augroup("lsp_format_on_save", { clear = true }),
 	callback = function(event)
-		if vim.bo[event.buf].filetype ~= "python" then
+		local name = format_on_save_servers[vim.bo[event.buf].filetype]
+		if not name then
 			return
 		end
-		if #vim.lsp.get_clients({ bufnr = event.buf, name = "ruff", method = "textDocument/formatting" }) == 0 then
+
+		if #vim.lsp.get_clients({ bufnr = event.buf, name = name, method = "textDocument/formatting" }) == 0 then
 			return
 		end
-		vim.lsp.buf.format({ bufnr = event.buf, name = "ruff", async = false })
+
+		vim.lsp.buf.format({ bufnr = event.buf, name = name, async = false })
 	end,
-	desc = "Format Python with Ruff before save",
+	desc = "Format Python with Ruff and Rust with rustfmt before save",
 })
 
--- Pyright sends hover markdown with `&nbsp;` for indentation and `\_` for
--- escaped underscores. Both leak into the float as raw text, so clean the
--- markdown prose before Neovim renders it. Fenced code blocks are left alone.
+-- Python language servers send hover markdown with `\_` for escaped
+-- underscores (ty) and `&nbsp;` for indentation (Pyright). Both leak into the
+-- float as raw text, so clean the markdown prose before Neovim renders it.
+-- Fenced code blocks are left alone.
 local function clean_lsp_hover_markdown(lines)
 	local in_fence = false
 	for i, line in ipairs(lines) do
@@ -379,10 +478,96 @@ local function clean_lsp_hover_markdown(lines)
 	return lines
 end
 
+-- Neovim floats have no scrollbar, so a popup whose text overflows gets a
+-- thumb drawn over its right border, the way blink.cmp marks its
+-- documentation window. The thumb is a 1-column float in `PmenuThumb`. It
+-- follows `WinScrolled` and closes with the popup. Keyed by popup window,
+-- because opening a popup that is already shown returns the same window.
+local float_scrollbars = {}
+
+local function attach_float_scrollbar(win)
+	if float_scrollbars[win] then
+		return
+	end
+
+	local buf = vim.api.nvim_create_buf(false, true)
+	local group = vim.api.nvim_create_augroup("float_scrollbar_" .. win, { clear = true })
+	local thumb
+	float_scrollbars[win] = true
+
+	local function close_thumb()
+		if thumb and vim.api.nvim_win_is_valid(thumb) then
+			vim.api.nvim_win_close(thumb, true)
+		end
+		thumb = nil
+	end
+
+	local function update()
+		local height = vim.api.nvim_win_get_height(win)
+		local total = vim.api.nvim_win_text_height(win, {}).all
+		if total <= height then
+			close_thumb()
+			return
+		end
+
+		-- Rows scrolled past: whole lines above `w0`, plus the screen rows of
+		-- `w0` that `smoothscroll` has skipped.
+		local topline = vim.fn.line("w0", win)
+		local above = topline > 1 and vim.api.nvim_win_text_height(win, { end_row = topline - 2 }).all or 0
+		local width = vim.api.nvim_win_get_width(win)
+		above = above + math.floor(vim.api.nvim_win_call(win, vim.fn.winsaveview).skipcol / width)
+
+		local size = math.max(1, math.floor(height * height / total + 0.5))
+		local row = math.floor(above / (total - height) * (height - size) + 0.5)
+		local config = {
+			relative = "win",
+			win = win,
+			row = math.min(math.max(row, 0), height - size),
+			col = width,
+			width = 1,
+			height = size,
+			zindex = vim.api.nvim_win_get_config(win).zindex + 1,
+		}
+
+		if thumb and vim.api.nvim_win_is_valid(thumb) then
+			vim.api.nvim_win_set_config(thumb, config)
+		else
+			thumb = vim.api.nvim_open_win(buf, false, vim.tbl_extend("error", config, {
+				focusable = false,
+				style = "minimal",
+				border = "none",
+				noautocmd = true,
+			}))
+			vim.wo[thumb].winhighlight = "Normal:PmenuThumb"
+		end
+	end
+
+	vim.api.nvim_create_autocmd("WinScrolled", {
+		group = group,
+		pattern = tostring(win),
+		callback = update,
+		desc = "Move the popup scrollbar thumb",
+	})
+	vim.api.nvim_create_autocmd("WinClosed", {
+		group = group,
+		pattern = tostring(win),
+		once = true,
+		callback = function()
+			close_thumb()
+			vim.api.nvim_buf_delete(buf, { force = true })
+			vim.api.nvim_del_augroup_by_id(group)
+			float_scrollbars[win] = nil
+		end,
+		desc = "Close the popup scrollbar thumb",
+	})
+	update()
+end
+
 -- Since 0.13, `vim.lsp.buf.hover` and signature help build their floats
 -- directly through `vim.lsp.util.open_floating_preview` and never consult
 -- `vim.lsp.handlers["textDocument/hover"]`, so patch the opener instead.
--- Diagnostics open their float as `plaintext` and are left untouched.
+-- Diagnostics open their float as `plaintext`, so they skip the markdown steps
+-- and get only the scrollbar.
 --
 -- `enabled = false` keeps markdown files raw, but markdown floats read better
 -- rendered: turn rendering on for the float buffer only, through the same
@@ -396,8 +581,11 @@ vim.lsp.util.open_floating_preview = function(contents, syntax, opts)
 		end
 	end
 	local fbuf, fwin = open_floating_preview(contents, syntax, opts)
-	if syntax == "markdown" and fbuf and vim.api.nvim_win_is_valid(fwin) then
-		require("render-markdown.core.manager").set_buf(fbuf, true)
+	if fbuf and vim.api.nvim_win_is_valid(fwin) then
+		if syntax == "markdown" then
+			require("render-markdown.core.manager").set_buf(fbuf, true)
+		end
+		attach_float_scrollbar(fwin)
 	end
 	return fbuf, fwin
 end
@@ -447,6 +635,11 @@ vim.keymap.set("n", "<leader>td", function()
 	end
 	-- Show or hide the statusline's [DD] marker now.
 	require("lualine").refresh()
+
+	-- neo-tree counts only diagnostics that `vim.diagnostic.is_enabled` allows,
+	-- but recounts only on DiagnosticChanged, which `enable` does not fire.
+	local neotree_events = require("neo-tree.events")
+	neotree_events.fire_event(neotree_events.VIM_DIAGNOSTIC_CHANGED, {})
 	vim.notify("Diagnostics " .. (diagnostics_enabled and "on" or "off"))
 end, { desc = "Toggle diagnostics" })
 vim.api.nvim_create_autocmd({
@@ -526,35 +719,110 @@ end
 vim.keymap.set("n", "<leader>yp", yank_buffer_path(":."), { desc = "Yank relative path" })
 vim.keymap.set("n", "<leader>yP", yank_buffer_path(":p"), { desc = "Yank absolute path" })
 
--- `SPC m o` opens the buffer's file in Tern at the cursor line: a split to the right of
--- Neovim's pane, focused and zoomed. Tern reads the file from disk, so unsaved changes don't show.
-vim.keymap.set("n", "<leader>mo", function()
-	local path = vim.fn.expand("%:p")
+-- `SPC y l` yanks `path:line` with the path relative to the git root, or to the cwd outside a
+-- repository. In visual mode it yanks the selected lines as `path:start-end`. When a diagnostic
+-- float is open, its text follows the location on the next lines.
+vim.keymap.set({ "n", "x" }, "<leader>yl", function()
+	local path = vim.api.nvim_buf_get_name(0)
 	if path == "" then
 		vim.notify("Buffer has no file path", vim.log.levels.WARN)
 		return
 	end
+
+	local root = vim.fs.root(path, ".git")
+	local relative = root and vim.fs.relpath(root, path) or vim.fn.fnamemodify(path, ":.")
+	local first, last = vim.fn.line("v"), vim.fn.line(".")
+	if first > last then
+		first, last = last, first
+	end
+
+	local location = first == last and ("%s:%d"):format(relative, first)
+		or ("%s:%d-%d"):format(relative, first, last)
+	local diagnostics = open_diagnostic_float_text()
+	if vim.fn.mode():match("^[vV\22]") then
+		vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+	end
+
+	vim.fn.setreg("+", diagnostics and location .. "\n" .. diagnostics or location)
+	vim.notify("Yanked " .. location .. (diagnostics and " with diagnostics" or ""))
+end, { desc = "Yank git path and line" })
+
+-- Opens the file at absolute `path` in Tern beside Neovim's pane, focused and zoomed. A `.json`
+-- file opens in the JSON Explorer: `tern open --preview`, which the json-cli Tern plugin sends
+-- to the jsonx plugin. Any other file opens in a split to the right, at `line` when given.
+-- Tern reads the file from disk, so unsaved changes don't show.
+local function open_in_tern(path, line)
 	if not vim.env.TERN_PANE then
 		vim.notify("Neovim is not running in a Tern pane", vim.log.levels.WARN)
 		return
 	end
 
-	local target = path .. ":" .. vim.fn.line(".")
-	vim.system({ "tern", "open", "--split", "right", target }, { text = true }, function(open)
+	local open_cmd
+	if path:lower():match("%.json$") then
+		open_cmd = { "tern", "open", "--preview", path }
+	else
+		open_cmd = { "tern", "open", "--split", "right", line and (path .. ":" .. line) or path }
+	end
+
+	vim.system(open_cmd, { text = true }, function(open)
 		if open.code ~= 0 then
 			vim.schedule(function()
 				vim.notify("tern open failed: " .. vim.trim(open.stderr), vim.log.levels.ERROR)
 			end)
 			return
 		end
+
 		vim.system({ "tern", "ctl", "zoom" })
 	end)
+end
+
+-- `SPC m o` opens the buffer's file in Tern at the cursor line.
+vim.keymap.set("n", "<leader>mo", function()
+	local path = vim.fn.expand("%:p")
+	if path == "" then
+		vim.notify("Buffer has no file path", vim.log.levels.WARN)
+		return
+	end
+
+	open_in_tern(path, vim.fn.line("."))
 end, { desc = "Open file in a zoomed Tern split" })
+
+-- The file types `<C-o>` in the fff pickers opens in Tern, which shows them better than
+-- Neovim: JSON in the JSON Explorer, Markdown rendered.
+local TERN_PICKER_EXTENSIONS = { json = true, md = true, markdown = true }
+
+-- `<C-o>` in the fff pickers (`<C-p>`, `SPC l`) opens the highlighted JSON or Markdown file in
+-- Tern instead of Neovim, at the match line in live grep. Other files keep the picker open.
+-- fff passes nothing to a mapping, so read its state.
+local function open_picked_in_tern()
+	local picker = require("fff.picker_ui.picker_ui")
+	local state = picker.state
+	local item = state.active and state.filtered_items[state.cursor]
+	if not item then
+		return
+	end
+
+	local path = require("fff.utils").canonicalize_fff_path(item.relative_path)
+	if not path then
+		return
+	end
+
+	if not TERN_PICKER_EXTENSIONS[vim.fn.fnamemodify(path, ":e"):lower()] then
+		vim.notify("<C-o> opens only JSON and Markdown files in Tern", vim.log.levels.INFO)
+		return
+	end
+
+	local line = item.line_number and item.line_number > 0 and item.line_number or nil
+
+	vim.cmd("stopinsert")
+	picker.close()
+	open_in_tern(path, line)
+end
 vim.keymap.set("n", "gl", function()
 	if not diagnostics_visible(vim.api.nvim_get_current_buf()) then
 		return
 	end
-	vim.diagnostic.open_float({ scope = "line" })
+	open_diagnostic_float({ scope = "line" })
 end, { desc = "Show line diagnostics" })
 -- @notes mirrors Emacs `C-x C-, n ...`: same files under `<leader>n ...`.
 local notes_dir = vim.fn.expand("~/notes/")
@@ -724,10 +992,10 @@ vim.keymap.set("i", "<M-f>", "<C-Right>")
 vim.keymap.set("i", "<M-m>", "<C-o>^")
 
 -- render-markdown.nvim parses buffers with treesitter, so the markdown
--- grammars have to be present before it can draw anything. `cpp` is needed to
--- syntax-highlight C code blocks inside LSP hover floats; `c` ships with the
--- Neovim runtime already.
-local treesitter_parsers = { "markdown", "markdown_inline", "cpp" }
+-- grammars have to be present before it can draw anything. `cpp` and `rust` are
+-- needed to syntax-highlight C and Rust code blocks inside LSP hover floats; `c`
+-- ships with the Neovim runtime already.
+local treesitter_parsers = { "markdown", "markdown_inline", "cpp", "rust" }
 
 vim.api.nvim_create_autocmd("PackChanged", {
 	callback = function(event)
@@ -757,7 +1025,160 @@ vim.g.lean_config = {
 	-- Native signs obey the diagnostic visibility controls above.
 	signs = { enabled = false },
 	goal_markers = { unsolved = "", accomplished = "" },
+	-- lean.nvim expands while typing and moves the cursor. The autocmds below
+	-- expand only when insert mode ends.
+	abbreviations = { enable = false },
 }
+
+-- The Infoview marks the expression under its cursor with
+-- widgetElementHighlight, which links to DiffChange and replaces only the
+-- background. On a changed goal the text keeps DiffText's color, and some
+-- schemes (Everforest) draw DiffText as background-colored text on a dark fill,
+-- so the expression vanished. Give the mark the editor's text color too.
+vim.api.nvim_create_autocmd("ColorScheme", {
+	group = vim.api.nvim_create_augroup("lean_infoview_hover", { clear = true }),
+	callback = function()
+		local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+		local change = vim.api.nvim_get_hl(0, { name = "DiffChange", link = false })
+
+		vim.api.nvim_set_hl(0, "widgetElementHighlight", { fg = normal.fg, bg = change.bg })
+	end,
+	desc = "Keep the Lean Infoview's hovered expression readable",
+})
+
+local LEAN_ABBREVIATION_LEADER = "\\"
+local lean_insert_ns = vim.api.nvim_create_namespace("lean_insert_abbreviations")
+
+-- Match like lean.nvim: the name sharing the longest prefix with `token` wins,
+-- and the shorter name breaks ties, so `\alp` gives α. Unmatched text stays.
+local function expand_lean_abbreviation(token)
+	local best, best_length = nil, 0
+
+	for name in pairs(require("lean.abbreviations").load()) do
+		local length = 0
+
+		while length < math.min(#token, #name) and token:byte(length + 1) == name:byte(length + 1) do
+			length = length + 1
+		end
+
+		local better = length > best_length
+			or (length > 0 and length == best_length and (#name < #best or (#name == #best and name < best)))
+
+		if better then
+			best, best_length = name, length
+		end
+	end
+
+	if not best then
+		return LEAN_ABBREVIATION_LEADER .. token
+	end
+
+	local symbol = require("lean.abbreviations").load()[best]:gsub("%$CURSOR", "")
+
+	return symbol .. token:sub(best_length + 1)
+end
+
+-- Return `{ start, finish, replacement }` for each abbreviation in `text`, with
+-- 0-based, end-exclusive byte columns. A token ends at whitespace or a leader.
+local function find_lean_abbreviations(text)
+	local found = {}
+	local index = 1
+
+	while true do
+		local start = text:find(LEAN_ABBREVIATION_LEADER, index, true)
+
+		if not start then
+			return found
+		end
+
+		local token = text:match("^[^%s\\]*", start + 1)
+		local finish = start + #token
+
+		if token == "" and text:sub(start + 1, start + 1) == LEAN_ABBREVIATION_LEADER then
+			finish = start + 1
+			found[#found + 1] = { start - 1, finish, LEAN_ABBREVIATION_LEADER }
+		elseif token ~= "" then
+			found[#found + 1] = { start - 1, finish, expand_lean_abbreviation(token) }
+		end
+
+		index = finish + 1
+	end
+end
+
+local function expand_lean_insert(buf)
+	local region = vim.api.nvim_buf_get_extmarks(buf, lean_insert_ns, 0, -1, { details = true })[1]
+	vim.api.nvim_buf_clear_namespace(buf, lean_insert_ns, 0, -1)
+
+	if not region then
+		return
+	end
+
+	local first_row, first_col, details = region[2], region[3], region[4]
+	local last_row, last_col = details.end_row, details.end_col
+	local lines = vim.api.nvim_buf_get_lines(buf, first_row, last_row + 1, true)
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local cursor_mark = vim.api.nvim_buf_set_extmark(buf, lean_insert_ns, cursor[1] - 1, cursor[2], {})
+	local joined = false
+
+	for offset, line in ipairs(lines) do
+		local row = first_row + offset - 1
+		local from = row == first_row and first_col or 0
+		local to = row == last_row and last_col or #line
+		local found = find_lean_abbreviations(line:sub(from + 1, to))
+
+		-- Replace right to left so earlier columns stay valid.
+		for i = #found, 1, -1 do
+			local start, finish, replacement = unpack(found[i])
+
+			-- Undo the insert and its expansion in one step.
+			if not joined then
+				vim.cmd.undojoin()
+				joined = true
+			end
+
+			vim.api.nvim_buf_set_text(buf, row, from + start, row, from + finish, { replacement })
+		end
+	end
+
+	local mark = vim.api.nvim_buf_get_extmark_by_id(buf, lean_insert_ns, cursor_mark, {})
+	vim.api.nvim_buf_clear_namespace(buf, lean_insert_ns, 0, -1)
+	vim.api.nvim_win_set_cursor(0, { mark[1] + 1, mark[2] })
+end
+
+local lean_insert_group = vim.api.nvim_create_augroup("lean_insert_abbreviations", { clear = true })
+vim.api.nvim_create_autocmd("FileType", {
+	group = lean_insert_group,
+	pattern = "lean",
+	callback = function(event)
+		vim.api.nvim_clear_autocmds({ group = lean_insert_group, buffer = event.buf })
+		vim.api.nvim_create_autocmd("InsertEnter", {
+			group = lean_insert_group,
+			buffer = event.buf,
+			callback = function()
+				local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+				vim.api.nvim_buf_clear_namespace(event.buf, lean_insert_ns, 0, -1)
+
+				-- The range grows with text typed at the cursor.
+				vim.api.nvim_buf_set_extmark(event.buf, lean_insert_ns, row - 1, col, {
+					end_row = row - 1,
+					end_col = col,
+					right_gravity = false,
+					end_right_gravity = true,
+				})
+			end,
+			desc = "Track the text typed in this insert",
+		})
+		vim.api.nvim_create_autocmd("InsertLeave", {
+			group = lean_insert_group,
+			buffer = event.buf,
+			callback = function()
+				expand_lean_insert(event.buf)
+			end,
+			desc = "Expand Lean abbreviations typed in this insert",
+		})
+	end,
+	desc = "Expand Lean abbreviations when insert mode ends",
+})
 
 vim.pack.add({
 	"https://github.com/Aasim-A/scrollEOF.nvim",
@@ -916,14 +1337,30 @@ require("render-markdown").setup({
 	code = { disable_background = true, highlight_border = false, inline = false },
 	pipe_table = { enabled = false },
 	heading = { icons = {} },
+	-- LSP hover floats are `nofile` buffers with no tables to keep aligned, so
+	-- they hide the `#` markers and show the heading text in heading colors.
+	-- They are read-only, so the cursor line stays rendered too: no anti-conceal,
+	-- and `concealcursor` keeps treesitter hiding `**` and backticks in every mode.
+	overrides = {
+		buftype = {
+			nofile = {
+				heading = { icons = { "" }, position = "inline" },
+				anti_conceal = { enabled = false },
+				win_options = { concealcursor = { rendered = "nvic" } },
+			},
+		},
+	},
 })
 -- The markdown grammar hides inline-code and emphasis markers with
 -- `(#set! conceal "")`, and render-markdown turns conceal on for the buffer.
 -- A concealed character still takes up its column in the source, so every pipe
 -- placed by measuring the raw text drifts once rendering is on and an aligned
--- table stops lining up. Dropping that one rule for markdown_inline keeps the
--- markers on screen, which makes the rendered view match the source character
--- for character. Every other conceal rule is left alone.
+-- table stops lining up. Markdown files drop that one rule for markdown_inline,
+-- which keeps the markers on screen and makes the rendered view match the
+-- source character for character. Every other conceal rule is left alone.
+-- The query applies per buffer, so LSP hover floats keep the stock rule and
+-- hide `**` and backticks.
+local markdown_file_inline_query
 do
 	local query_file = vim.api.nvim_get_runtime_file("queries/markdown_inline/highlights.scm", false)[1]
 	if query_file then
@@ -933,10 +1370,14 @@ do
 			""
 		)
 		if stripped ~= query then
-			vim.treesitter.query.set("markdown_inline", "highlights", stripped)
+			markdown_file_inline_query = stripped
 		end
 	end
 end
+-- Markdown files start treesitter with the query above. The highlighter keeps
+-- an existing instance for the same tree, so stop the one the markdown
+-- ftplugin may have started first. Floats (`buftype=nofile`) are skipped.
+--
 -- table-nvim aligns the table under the cursor when insert mode ends. It reads
 -- the treesitter tree, and `vim.treesitter.get_node()` only consults trees that
 -- are already parsed, so the grammar is started here and re-parsed just before
@@ -945,9 +1386,16 @@ end
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = "markdown",
 	callback = function(event)
-		vim.treesitter.start(event.buf)
+		if vim.bo[event.buf].buftype ~= "" then
+			return
+		end
+
+		vim.treesitter.stop(event.buf)
+		vim.treesitter.highlighter.new(vim.treesitter.get_parser(event.buf), {
+			queries = { markdown_inline = markdown_file_inline_query },
+		})
 	end,
-	desc = "Start treesitter for markdown",
+	desc = "Start treesitter for markdown files",
 })
 vim.api.nvim_create_autocmd("InsertLeave", {
 	pattern = "*.md",
@@ -1046,6 +1494,10 @@ vim.g.fff = {
 		-- `<C-q>` types q in fff's insert-mode prompt; send results
 		-- straight to snacks instead.
 		send_to_quickfix = { "<C-l>", "<C-q>" },
+	},
+	mappings = {
+		i = { ["<C-o>"] = open_picked_in_tern },
+		n = { ["<C-o>"] = open_picked_in_tern },
 	},
 }
 
@@ -1401,6 +1853,15 @@ vim.keymap.set("n", "<leader>U", function()
 	Snacks.picker.undo()
 end, { desc = "Undo tree" })
 local zen_off = nil
+local function set_zen_gutter(win, on)
+	-- Terminal buffers never take line numbers, zen or not.
+	local is_term = vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "terminal"
+	vim.wo[win].number = not on and not is_term
+	vim.wo[win].relativenumber = not on and not is_term
+	vim.wo[win].signcolumn = on and "no" or "yes"
+	vim.wo[win].statuscolumn = ""
+end
+
 local function toggle_zen()
 	local on = zen_off == nil
 	if on then
@@ -1422,17 +1883,31 @@ local function toggle_zen()
 		zen_off = nil
 	end
 	for _, win in ipairs(vim.api.nvim_list_wins()) do
-		-- Terminal buffers never take line numbers, zen or not.
-		local is_term = vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "terminal"
-		vim.wo[win].number = not on and not is_term
-		vim.wo[win].relativenumber = not on and not is_term
-		vim.wo[win].signcolumn = on and "no" or "yes"
-		vim.wo[win].statuscolumn = ""
+		set_zen_gutter(win, on)
 	end
 end
 vim.keymap.set("n", "<leader>zz", toggle_zen, { desc = "Toggle zen mode" })
--- Start in Zen before filetype-specific display settings take effect.
+-- Start in zen.
 toggle_zen()
+-- Filetype plugins can show the gutter again after zen hid it: lean.nvim sets
+-- `signcolumn=yes:1`. A buffer shown again also brings back the gutter it had
+-- in its last window. While zen is on, hide the gutter again. The callback is
+-- scheduled because Neovim registers the filetype plugin autocmd after this one.
+vim.api.nvim_create_autocmd({ "BufWinEnter", "FileType" }, {
+	group = vim.api.nvim_create_augroup("zen_gutter", { clear = true }),
+	callback = function(event)
+		vim.schedule(function()
+			if not zen_off then
+				return
+			end
+
+			for _, win in ipairs(vim.fn.win_findbuf(event.buf)) do
+				set_zen_gutter(win, true)
+			end
+		end)
+	end,
+	desc = "Hide the gutter that filetype plugins show while zen is on",
+})
 
 -- Each lualine setup sets `laststatus` to 2: the call in the statusline section
 -- below, and the setup lualine runs again on every ColorScheme event and
@@ -1623,6 +2098,22 @@ local themes = {
 					palette.bg3 = "#e0eee2"
 					palette.bg4 = "#dbe9dd"
 					palette.bg5 = "#b6c7b8"
+
+					-- The stock light foregrounds reach only 2.2:1 to 3.3:1 on bg0
+					-- (yellow is the lowest). These keep each hue but darken it to
+					-- about 8:1 on bg0, and the text to 15:1. Grey0 (line numbers)
+					-- reaches 5:1 and grey1 (comments) 7:1.
+					palette.fg = "#202427"
+					palette.red = "#902927"
+					palette.orange = "#813906"
+					palette.yellow = "#664900"
+					palette.green = "#495301"
+					palette.aqua = "#1c5842"
+					palette.blue = "#215370"
+					palette.purple = "#8d1e6b"
+					palette.grey0 = "#65705e"
+					palette.grey1 = "#4f5a4e"
+					palette.grey2 = "#485047"
 				end,
 				-- "high" draws line numbers in grey0 instead of bg5, which sits
 				-- close to the background.
@@ -1632,8 +2123,11 @@ local themes = {
 				on_highlights = function(hl, palette)
 					-- bg1 sits too close to bg0 in the green-white ramp, so the
 					-- light cursor line (also fff's selection) uses bg3.
+					-- Light Everforest paints neo-tree's cursor line in bg0, the
+					-- editor background, which hides it. Use the editor's band.
 					if not dark then
 						hl.CursorLine.bg = palette.bg3
+						hl.NeoTreeCursorLine = { link = "CursorLine" }
 					end
 					hl.LeapBackdrop = { fg = "NONE" }
 					hl.LeapLabel = {
@@ -1760,6 +2254,15 @@ end, { desc = "Toggle background transparency" })
 vim.keymap.set("n", "<leader>tw", function()
 	vim.wo.wrap = not vim.wo.wrap
 end, { desc = "Toggle line wrap" })
+vim.keymap.set("n", "<leader>tl", function()
+	vim.wo.cursorline = not vim.wo.cursorline
+end, { desc = "Toggle cursor line" })
+-- Inlay hints (types, parameter names) start off, in every buffer whose server sends them.
+vim.keymap.set("n", "<leader>ti", function()
+	local enabled = not vim.lsp.inlay_hint.is_enabled()
+	vim.lsp.inlay_hint.enable(enabled)
+	vim.notify("Inlay hints " .. (enabled and "on" or "off"))
+end, { desc = "Toggle inlay hints" })
 
 -- Statusline. Set up after the first colorscheme load so `theme = "auto"`
 -- starts from the selected theme. lualine rebuilds its colors on each

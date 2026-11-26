@@ -28,14 +28,14 @@ Singleton {
   readonly property string iconFont: "BlexMono Nerd Font"
   readonly property int fontSize: 12
 
-  // Color roles are documented in Themes.js. text, activeText, focusFill,
-  // urgent, and urgentFill come from Themes.barColors, which keeps them
-  // legible.
+  // Color roles are documented in Themes.js. text, mutedText, activeText,
+  // focusFill, urgent, and urgentFill come from Themes.barColors, which keeps
+  // them legible.
   readonly property var barColors: Themes.barColors(colors)
   readonly property color panelBg: colors.panelBg
   readonly property color panelBorder: colors.panelBorder
   readonly property color text: barColors.text
-  readonly property color mutedText: colors.mutedText
+  readonly property color mutedText: barColors.mutedText
   readonly property color activeText: barColors.activeText
   readonly property color focusFill: barColors.focusFill
   readonly property color urgent: barColors.urgent

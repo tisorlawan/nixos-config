@@ -1,12 +1,17 @@
 """Plan limit parsing and failure isolation, with no network access."""
+import hashlib
 import json
+import os
+import stat
+import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
 
 import quota
-from quota_cache import UsageCache
+from quota_cache import ReadError, UsageCache
 
 CLAUDE = {"five_hour": {"utilization": 0.0, "resets_at": None},
     "seven_day": {"utilization": 100.0, "resets_at": "2026-10-03T07:59:59+00:00"},
@@ -210,127 +215,155 @@ class ClaudeResets(unittest.TestCase):
             quota.reset_credit("0", None, temp.name, lambda url, headers: claude_usage(GRANT), post)
 
 
-SUMMARY = {"groups": [
-    {"displayName": "Gemini Models", "buckets": [
-        {"bucketId": "gemini-weekly", "window": "weekly", "resetTime": "2026-11-27T11:51:26Z", "remainingFraction": 0.68},
-        {"bucketId": "gemini-5h", "window": "5h", "resetTime": "2026-11-20T21:51:26Z", "remainingFraction": 0.87}]},
-    {"displayName": "Claude and GPT models", "buckets": [
-        {"bucketId": "3p-weekly", "window": "weekly", "resetTime": "2026-11-27T17:05:34Z", "remainingFraction": 1},
-        {"bucketId": "3p-5h", "window": "5h", "resetTime": "2026-11-20T22:05:34Z", "remainingFraction": 1}]},
-    {"displayName": "Gemini 4 Argon", "buckets": [
-        {"bucketId": "gemini-argon-wtu-weekly", "window": "weekly", "resetTime": "2026-11-27T17:05:34Z",
-            "remainingFraction": 1}]}]}
-
-
-def antigravity_reply(url):
-    endpoint = url.rsplit(":", 1)[1]
-
-    return {"loadCodeAssist": {"cloudaicompanionProject": "project-1"}, "retrieveUserQuotaSummary": SUMMARY}[endpoint]
+AGY_USAGE = {"groups": [
+    {"name": "Gemini Models", "buckets": [
+        {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.25, "reset_time": "2026-12-03T10:15:44Z"},
+        {"id": "gemini-5h", "window": "5h", "reset_time": "2026-12-01T09:38:41Z"}]},
+    {"name": "Claude and GPT models", "buckets": [
+        {"id": "3p-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}
 
 
 class Antigravity(unittest.TestCase):
-    def login(self, expiry="2999-01-01T00:00:00.123456789+07:00", client=True):
+    def folder(self, signed_in=True):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        token = Path(temp.name, "ac0a3dfd6ddd", "antigravity-acp", "antigravity-oauth-token")
-        token.parent.mkdir(parents=True)
-        token.write_text(json.dumps({"token": {"access_token": "stored", "refresh_token": "refresh",
-            "expiry": expiry, "token_type": "Bearer"}, "id_token_email": "g@example.com"}))
-        client_path = Path(temp.name, "client.json")
+        folder = Path(temp.name)
 
-        if client:
-            client_path.write_text(json.dumps({"client_id": "id", "client_secret": "secret"}))
+        if signed_in:
+            (folder / "antigravity-acp").mkdir()
+            (folder / "antigravity-acp" / "antigravity-oauth-token").write_text("{}")
 
-        return token, client_path
+        return folder
 
-    def collect(self, token, client_path, post):
-        return quota.collect_quota(Path(token).parent, lambda *args: {}, None, [token], post,
-            client_path)["accounts"][0]
+    def fake_agy(self, body):
+        """An agy stand-in that records its arguments and environment, then runs `body`."""
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        script = Path(temp.name, "agy")
+        record = Path(temp.name, "call.json")
+        script.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n"
+            f"open({str(record)!r}, 'w').write(json.dumps({{'argv': sys.argv[1:], 'ssh': os.environ.get('SSH_CONNECTION')}}))\n"
+            f"{body}\n")
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
-    def test_windows_show_only_the_gemini_limits_five_hours_first(self):
-        windows = quota.antigravity_windows(SUMMARY)
+        return str(script), record, Path(temp.name)
 
-        self.assertEqual([(item["label"], round(item["percent"], 1), item["resets_at"]) for item in windows],
-            [("Gemini 5h", 13.0, "2026-11-20T21:51:26Z"), ("Gemini 7d", 32.0, "2026-11-27T11:51:26Z")])
+    def test_instances_are_t3_antigravity_entries_with_hashed_folders(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        settings = Path(temp.name, "settings.json")
+        settings.write_text(json.dumps({"providerInstances": {
+            "antigravity_zotty": {"driver": "antigravity", "displayName": "Antigravity Zotty", "enabled": True},
+            "antigravity_off": {"driver": "antigravity", "displayName": "Off", "enabled": False},
+            "codex": {"driver": "codex", "displayName": "Codex"},
+            "antigravity": {"driver": "antigravity"}}}))
 
-    def test_a_missing_fraction_is_used_up_and_a_summary_without_gemini_shows_nothing(self):
-        used_up = {"groups": [{"buckets": [{"bucketId": "gemini-5h", "resetTime": "2026-11-20T21:51:26Z"}]}]}
-        old_client = {"groups": [SUMMARY["groups"][1]]}
+        instances = quota.antigravity_instances(settings, Path("/root"))
 
-        self.assertEqual(quota.antigravity_windows(used_up)[0]["percent"], 100.0)
-        self.assertEqual(quota.antigravity_windows(old_client), [])
+        self.assertEqual([(item.id, item.name) for item in instances],
+            [("antigravity", "antigravity"), ("antigravity_zotty", "Antigravity Zotty")])
+        self.assertEqual(instances[1].folder, Path("/root", hashlib.sha256(b"antigravity_zotty").hexdigest()))
+        self.assertEqual(quota.antigravity_instances(Path(temp.name, "missing.json")), [])
 
-    def test_a_valid_token_reads_the_project_then_the_summary_as_antigravity(self):
-        token, client_path = self.login()
+    def test_windows_show_gemini_five_hours_first_and_a_missing_fraction_is_used_up(self):
+        windows = quota.antigravity_windows(AGY_USAGE)
+
+        self.assertEqual([(item["label"], item["percent"], item["resets_at"]) for item in windows],
+            [("Gemini 5h", 100.0, "2026-12-01T09:38:41Z"), ("Gemini 7d", 75.0, "2026-12-03T10:15:44Z")])
+
+    def test_an_unused_bucket_has_no_reset_and_unknown_shapes_are_errors(self):
+        unused = {"groups": [{"buckets": [{"id": "gemini-5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}
+
+        self.assertEqual(quota.antigravity_windows(unused)[0]["resets_at"], None)
+
+        for usage in ({"groups": []}, {"groups": [{"buckets": [{"id": "gemini-5h", "remaining_fraction": "x"}]}]}):
+            with self.assertRaises(ReadError):
+                quota.antigravity_windows(usage)
+
+    def test_each_instance_is_read_once_per_poll_with_its_own_name(self):
+        folder = self.folder()
+        instance = quota.AntigravityInstance("antigravity_zotty", "Antigravity Zotty", folder)
         calls = []
 
-        def post(url, headers, body):
-            calls.append((url, headers, body))
+        def run_usage(item):
+            calls.append(item)
 
-            return antigravity_reply(url)
+            return quota.AgyUsage(AGY_USAGE, "zotty@example.com")
 
-        account = self.collect(token, client_path, post)
+        cache = UsageCache(lambda: 0)
 
-        self.assertEqual([call[0] for call in calls], [f"https://daily-cloudcode-pa.googleapis.com/v1internal:{name}"
-            for name in ("loadCodeAssist", "retrieveUserQuotaSummary")])
-        self.assertEqual(calls[1][1], {"User-Agent": quota.antigravity_user_agent(), "Authorization": "Bearer stored"})
-        self.assertRegex(calls[1][1]["User-Agent"], r"^antigravity/cli/\d+\.\d+\.\d+$")
-        self.assertEqual(calls[1][2], {"project": "project-1"})
-        self.assertEqual((account["id"], account["provider"], account["name"]),
-            ("antigravity-ac0a3dfd", "antigravity", "g@example.com"))
-        self.assertEqual(account["error"], "")
-        self.assertEqual(len(account["windows"]), 2)
-        self.assertTrue(account["updated_at"])
+        for _ in range(2):
+            account = quota.collect_quota(folder, lambda *args: {}, cache, [instance], run_usage)["accounts"][0]
 
-    def test_an_expired_token_is_refreshed_in_memory_and_the_file_is_left_alone(self):
-        token, client_path = self.login(expiry="2020-01-01T00:00:00+00:00")
-        before = token.read_text()
-        calls = []
+        self.assertEqual(calls, [instance])
+        self.assertEqual((account["id"], account["provider"], account["name"], account["email"], account["error"]),
+            ("t3-antigravity_zotty", "antigravity", "Antigravity Zotty", "zotty@example.com", ""))
+        self.assertEqual([item["label"] for item in account["windows"]], ["Gemini 5h", "Gemini 7d"])
 
-        def post(url, headers, body):
-            calls.append((url, headers, body))
+    def test_an_instance_without_a_login_never_starts_agy(self):
+        instance = quota.AntigravityInstance("antigravity", "Antigravity Tiso", self.folder(signed_in=False))
 
-            if url == quota.GOOGLE_TOKEN_URL:
-                return {"access_token": "fresh", "expires_in": 3599}
+        def run_usage(item):
+            raise AssertionError("agy must not start")
 
-            return antigravity_reply(url)
+        account = quota.collect_quota(Path("/nonexistent"), lambda *args: {}, None, [instance], run_usage)["accounts"][0]
 
-        account = self.collect(token, client_path, post)
+        self.assertEqual((account["error"], account["email"]), (quota.ANTIGRAVITY_SIGN_IN, None))
 
-        self.assertEqual(calls[0][2], {"grant_type": "refresh_token", "refresh_token": "refresh",
-            "client_id": "id", "client_secret": "secret"})
-        self.assertEqual(calls[2][1]["Authorization"], "Bearer fresh")
-        self.assertEqual(account["error"], "")
-        self.assertEqual(token.read_text(), before)
+    def test_a_failed_read_shows_its_own_message(self):
+        instance = quota.AntigravityInstance("antigravity", "Antigravity Tiso", self.folder())
 
-    def test_a_rejected_refresh_token_reports_an_expired_sign_in(self):
-        token, client_path = self.login(expiry="2020-01-01T00:00:00+00:00")
+        def run_usage(item):
+            raise ReadError("agy did not answer within 30 seconds. Check this instance's sign-in in T3.")
 
-        def post(url, headers, body):
-            raise urllib.error.HTTPError(url, 400, "invalid_grant", {}, None)
+        account = quota.collect_quota(Path("/nonexistent"), lambda *args: {}, None, [instance], run_usage)["accounts"][0]
 
-        account = self.collect(token, client_path, post)
-
-        self.assertEqual(account["error"], quota.ANTIGRAVITY_EXPIRED)
+        self.assertEqual(account["error"], "agy did not answer within 30 seconds. Check this instance's sign-in in T3.")
         self.assertEqual(account["windows"], [])
 
-    def test_an_expired_token_without_the_client_file_sends_nothing(self):
-        token, client_path = self.login(expiry="2020-01-01T00:00:00+00:00", client=False)
+    def test_agy_runs_headless_on_the_instance_folder_without_the_keyring(self):
+        reply = {"status": "SUCCESS", "command": {"name": "usage", "data": AGY_USAGE}}
+        log = ("I1210 10:25:51.355415 1 server_oauth.go:251] applyAuthResult: email=zotty@example.com\n"
+            "I1210 10:25:51.355422 1 server_oauth.go:258] OAuth: authenticated successfully as zotty@example.com\n")
+        agy, record, state = self.fake_agy(f"open(sys.argv[-1], 'w').write({log!r})\n"
+            f"print({json.dumps(json.dumps(reply))})")
+        instance = quota.AntigravityInstance("antigravity_zotty", "Antigravity Zotty", Path("/t3/zotty"))
 
-        def post(url, headers, body):
-            raise AssertionError("must not be sent")
+        usage = quota.run_agy_usage(instance, agy, 10, state)
 
-        account = self.collect(token, client_path, post)
+        call = json.loads(record.read_text())
+        self.assertEqual(usage, quota.AgyUsage(AGY_USAGE, "zotty@example.com"))
+        self.assertEqual(call["argv"], ["--gemini_dir=/t3/zotty", "--app_data_dir=antigravity-acp", "-p", "/usage",
+            "--output-format", "json", "--log-file", str(state / "agy-antigravity_zotty.log")])
+        self.assertEqual(call["ssh"], quota.AGY_ENVIRONMENT["SSH_CONNECTION"])
 
-        self.assertIn("is missing", account["error"])
+    def test_agy_failures_become_read_errors(self):
+        instance = quota.AntigravityInstance("antigravity", "Antigravity Tiso", Path("/t3/tiso"))
+        cases = {"time.sleep(30)": "did not answer", "print('not json')": "no quota",
+            "print(json.dumps({'status': 'ERROR', 'response': 'You are not logged in.'}))": "You are not logged in.",
+            "print(json.dumps({'status': 'ERROR', 'response': '', 'error': 'Eligibility check failed.\\n\\nhttps://x'}))":
+                "agy could not read the quota: Eligibility check failed."}
 
-    def test_a_file_that_is_not_a_login_is_skipped(self):
-        token, client_path = self.login()
-        token.write_text(json.dumps({"token": {"access_token": "t"}}))
+        for body, message in cases.items():
+            with self.subTest(body=body):
+                agy, _, state = self.fake_agy(body)
+                started = time.monotonic()
 
-        accounts = quota.collect_quota(token.parent, lambda *args: {}, None, [token], None, client_path)["accounts"]
+                with self.assertRaises(ReadError) as failure:
+                    quota.run_agy_usage(instance, agy, 1, state)
 
-        self.assertEqual(accounts, [])
+                self.assertIn(message, str(failure.exception))
+                self.assertLess(time.monotonic() - started, 10)
+
+        with self.assertRaises(ReadError):
+            quota.run_agy_usage(instance, os.path.join(state, "missing-agy"), 1, state)
+
+    def test_a_log_without_a_sign_in_line_gives_no_email(self):
+        reply = {"status": "SUCCESS", "command": {"name": "usage", "data": AGY_USAGE}}
+        agy, _, state = self.fake_agy(f"print({json.dumps(json.dumps(reply))})")
+        instance = quota.AntigravityInstance("antigravity", "Antigravity Tiso", Path("/t3/tiso"))
+
+        self.assertEqual(quota.run_agy_usage(instance, agy, 10, state).email, None)
 
 
 if __name__ == "__main__":

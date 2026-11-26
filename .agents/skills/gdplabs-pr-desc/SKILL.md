@@ -136,9 +136,8 @@ Add testing caveats, rollout details, screenshots, the inferred-base assumption,
 
 Before finishing:
 
-1. Re-read `PR.md` against the diff and commit range.
-2. Confirm the title matches recent repository conventions.
-3. Confirm the summary starts with the problem rather than an implementation inventory.
-4. Confirm every test step is runnable and has an observable expected result.
-5. Confirm every checked box and factual claim has evidence.
-6. Confirm `PR.md` contains no template comments or invented issue references.
+1. Confirm the title matches recent repository conventions.
+2. Confirm the summary starts with the problem rather than an implementation inventory.
+3. Confirm every test step is runnable and has an observable expected result.
+4. Confirm every checked box and factual claim has evidence.
+5. Confirm `PR.md` contains no template comments or invented issue references.

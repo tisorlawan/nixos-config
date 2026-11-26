@@ -49,6 +49,15 @@ The wrapper selects native Wayland in a Wayland session to use the Intel GPU;
 it does not replace the existing `codex` CLI or change T3. See `~/tools/README.md`
 for signature verification, update behavior, and GPU verification details.
 
+## Chonk launcher
+
+Chonk is a Tauri app, so WebKitGTK renders it. With the Nix Mesa variables that Hyprland
+passes to every app, WebKitGTK finds no EGL driver and paints on the CPU, which makes
+scrolling stutter. Run `./links.sh chonk-gui` to link a wrapper that starts
+`~/Applications/Chonk.AppImage` through `clean-gl-env`, and a desktop entry named **Chonk**
+that uses it. Delete `~/.local/share/applications/gg.chonk.Chonk.desktop` whenever the
+Chonk installer writes it again, because that entry starts the AppImage without the wrapper.
+
 ## Tern launcher
 
 Install Tern at `~/.local/bin/tern`, then link `~/.scripts`, the desktop entry, and `~/.config/tern`:
@@ -78,7 +87,9 @@ The `account-reset-priority.timer` user unit runs the script about every 10 minu
 
 `cli-quota.service` serves quota data and reset credits to Quickshell at `http://127.0.0.1:8770/api/quota`. It uses Python's standard library and backs off after provider rate limits. Run `./links.sh cli-quota` to set up the service without the account-priority timer. Use `systemctl --user restart cli-quota.service` after changing the Python code.
 
-The service reads Codex and Claude credentials from `~/.cli-proxy-api` and Antigravity credentials from T3. To refresh an expired Antigravity access token in memory, it needs `~/.config/cli-quota/antigravity-client.json` with `client_id` and `client_secret`. Keep that file private and outside the repository.
+The service reads Codex and Claude credentials from `~/.cli-proxy-api`.
+
+For each enabled Antigravity provider instance in T3's `~/.t3/userdata/settings.json`, the service runs `agy -p /usage` in headless mode. It points agy at that instance's folder, `~/.t3/userdata/providers/antigravity/<sha256 of the instance ID>`, and sets the same placeholder `SSH_CONNECTION` that T3 sets. With that variable, agy reads the instance's own login file instead of the desktop keyring. The service never reads an Antigravity token, because Antigravity's terms forbid using its credentials outside agy. The command spends no model tokens. agy writes its log to `~/.local/state/cli-quota/agy-<instance ID>.log`. The service reads the signed-in email from that log. This relies on undocumented agy behavior (`--gemini_dir`, `--app_data_dir`, and the `SSH_CONNECTION` check), so an agy update can break it.
 
 ## Wallpapers
 

@@ -1,0 +1,6 @@
+schema = 1
+id = "motion"
+name = "Motion"
+version = "0.1.0"
+description = "Turns Tern's animation settings off, and back to their earlier values. Toggle with Alt+M."
+window = "window.luau"

@@ -31,7 +31,8 @@ Catppuccin is the default.
 
 The focused workspace gets a faint accent tint, 25% `activeText` mixed into the panel color, with its number in bold text color.
 The bar darkens its text in light mode, or lightens it in dark mode, until the text reaches a 7:1 contrast ratio on every chip fill, that tint, and the panel.
-It adjusts the accent text the same way, to 4.5:1 on `chipBlue` and the panel. A color that already reaches the ratio stays as it is.
+It adjusts the accent text the same way, to 5.5:1 on `chipBlue` and the panel, and the muted text to 5.5:1 on `chipLight` and the panel.
+Muted text labels the quota rows, reset times, and emails. A color that already reaches the ratio stays as it is.
 An urgent workspace gets a tint of 30% `urgent` mixed into the panel color, with its number in bold `urgent`.
 The bar adjusts `urgent` to 4.5:1 on that tint, every chip fill, and the panel, so alerts such as a muted microphone stay readable.
 `Themes.barColors` makes these adjustments for the bar only. Other apps get the palette's own colors.
@@ -139,7 +140,7 @@ The panel groups accounts by provider. In demo mode, the number and the panel co
 Each account also shows its reset credit count when available.
 
 The `P20` label shows the priority value from that account's auth JSON. Higher values come first within each provider.
-Accounts without a priority, such as Antigravity, show no label.
+Accounts without a priority show no label.
 The `account-reset-priority.timer` runs the priority script about every 10 minutes. The quota service only reads the stored value.
 
 Point to a reset count to see the available credit entries and their expiry dates.
@@ -153,10 +154,9 @@ If the result is uncertain, check the account before another attempt. The widget
 Select **↻** to refresh the data. Select **×**, press Escape, or click outside the panel to close it.
 
 The widget reads `http://127.0.0.1:8770/api/quota` from `cli-quota.service`.
-The service reads the Claude and Codex accounts that CLIProxy stores, and the Antigravity login that T3 keeps for agy.
-Antigravity shows the `Gemini 5h` and `Gemini 7d` limits that Gemini models share, the same numbers as agy's `/usage` panel.
-Google returns the Gemini limits only to a recent `antigravity/cli/<version>` user agent, so the service sends the installed agy version.
-The service reads them from `daily-cloudcode-pa.googleapis.com`, the host agy uses. The production host keeps separate quota.
+The service reads the Claude and Codex accounts that CLIProxy stores, and each Antigravity instance in T3.
+An Antigravity row uses the instance's name from T3 and shows the `Gemini 5h` and `Gemini 7d` limits, the same numbers as agy's `/usage`.
+The email beside the name is the account agy signed in as. The service reads it from the `OAuth: authenticated successfully as` line in the log of its last `/usage` run, so it disappears if an agy update changes that line.
 Quickshell needs no provider token or management key. Hover only reads the reset list.
 Only the **Use reset** confirmation sends a reset request.
 

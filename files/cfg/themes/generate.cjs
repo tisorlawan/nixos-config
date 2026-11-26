@@ -35,7 +35,8 @@
 //                   sets the background opacity of the mode (kittyOpacity).
 //
 // Run with `node files/cfg/themes/generate.cjs` after a change to Themes.js or
-// to the palettes below. Reading omp's Catppuccin layout needs omp installed.
+// to the palettes below. Reading omp's Catppuccin layout needs the
+// @oh-my-pi/pi-tui package in the global Bun install (see ompBuiltins).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -171,12 +172,13 @@ const ompPalettes = {
       surface2: '#414b50', surface1: '#374145', surface0: '#2e383c', base: '#1e2326',
       mantle: '#171b1e', crust: '#171b1e'
     },
-    // Light, with the green-white background ramp described in Themes.js.
+    // Light, with the green-white background ramp and the darkened accents
+    // described in Themes.js. Orange (rosewater, peach) is darkened the same way.
     light: {
-      rosewater: '#f57d26', flamingo: '#f85552', pink: '#df69ba', mauve: '#df69ba',
-      red: '#f85552', maroon: '#f85552', peach: '#f57d26', yellow: '#dfa000',
-      green: '#8da101', teal: '#35a77c', sky: '#3a94c5', sapphire: '#3a94c5',
-      blue: '#3a94c5', lavender: '#829181', text: '#5c6a72', subtext1: '#5c6a72',
+      rosewater: '#ba5803', flamingo: '#d83538', pink: '#bb4899', mauve: '#bb4899',
+      red: '#d83538', maroon: '#d83538', peach: '#ba5803', yellow: '#986c00',
+      green: '#6c7b02', teal: '#05845d', sky: '#1a7cab', sapphire: '#1a7cab',
+      blue: '#1a7cab', lavender: '#829181', text: '#5c6a72', subtext1: '#5c6a72',
       subtext0: '#829181', overlay2: '#829181', overlay1: '#939f91', overlay0: '#a6b0a0',
       surface2: '#b6c7b8', surface1: '#dbe9dd', surface0: '#e0eee2', base: '#f4fef5',
       mantle: '#ebf9ec', crust: '#e5f3e7'
@@ -193,9 +195,10 @@ const ompLiteralSlots = {
   '#e44fbc': 'pink'
 };
 
+// omp's built-in themes, from the pi-tui package of the global Bun install.
+// ~/.bun/bin/omp is a compiled binary that does not expose them.
 function ompBuiltins() {
-  const bin = fs.realpathSync(path.join(process.env.HOME, '.bun/bin/omp'));
-  const file = path.join(path.dirname(bin), '../../pi-tui/src/theme/defaults.json');
+  const file = path.join(process.env.HOME, '.bun/install/global/node_modules/@oh-my-pi/pi-tui/src/theme/defaults.json');
 
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }

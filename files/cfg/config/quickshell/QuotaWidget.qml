@@ -197,11 +197,22 @@ Chip {
                       width: parent.width
 
                       Text {
-                        Layout.fillWidth: true
+                        Layout.fillWidth: !accountEmail.visible
+                        Layout.maximumWidth: accountEmail.visible ? implicitWidth : -1
                         text: account.modelData.name
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSize
+                        elide: Text.ElideMiddle
+                      }
+                      Text {
+                        id: accountEmail
+                        Layout.fillWidth: true
+                        visible: account.modelData.email.length > 0
+                        text: account.modelData.email
+                        color: Theme.mutedText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSize - 1
                         elide: Text.ElideMiddle
                       }
                       Text {

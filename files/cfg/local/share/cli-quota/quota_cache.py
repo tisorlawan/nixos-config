@@ -14,6 +14,10 @@ MAX_BACKOFF_SECONDS = 3600
 logger = logging.getLogger(__name__)
 
 
+class ReadError(Exception):
+    """A failed read whose message the user sees as is."""
+
+
 @dataclass(frozen=True)
 class UsageSnapshot:
     payload: dict | None
@@ -21,6 +25,7 @@ class UsageSnapshot:
     retry_at: float
     failed: bool = False
     status: int | None = None
+    detail: str | None = None
 
 
 def retry_after(value: str | None, now: float) -> float:
@@ -77,6 +82,8 @@ class UsageCache:
                         logger.warning("Quota HTTP 429: provider=%s account=%s retry_at=%s", provider,
                             account_id, dt.datetime.fromtimestamp(retry_at, dt.timezone.utc).isoformat())
                     snapshot = UsageSnapshot(payload, updated_at, retry_at, True, failure.code)
+                except ReadError as failure:
+                    snapshot = UsageSnapshot(payload, updated_at, self.clock() + POLL_SECONDS, True, detail=str(failure))
                 except (OSError, ValueError):
                     snapshot = UsageSnapshot(payload, updated_at, self.clock() + POLL_SECONDS, True)
                 else:

@@ -126,6 +126,30 @@ assert(border[5] == "╯" and border[7] == "╰", "Lean hover needs a complete b
 vim.api.nvim_win_close(hover_win, true)
 vim.api.nvim_set_current_win(source_win)
 
+local function type_keys(keys)
+	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "xt", false)
+end
+
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, { [["\n"]] })
+vim.api.nvim_win_set_cursor(source_win, { 1, 0 })
+type_keys([[A (\alp \to x)<C-o>:lua _G.lean_abbreviation_line = vim.api.nvim_get_current_line()<CR><Esc>]])
+assert(_G.lean_abbreviation_line == [["\n" (α → x)]], "Lean abbreviations must expand when <C-o> leaves insert mode")
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+type_keys([[i\forall x,<CR>\\ \<> y<Esc>]])
+assert(
+	vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { "∀ x,", [[\ ⟨⟩ y]] }),
+	"Lean abbreviations must expand on InsertLeave"
+)
+assert(
+	vim.deep_equal(vim.api.nvim_win_get_cursor(source_win), { 2, 9 }),
+	"Expansion must keep the cursor on the last typed character"
+)
+type_keys("u")
+assert(
+	vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { "" }),
+	"One undo must remove the insert and its expansion"
+)
+
 vim.cmd("hide enew")
 vim.bo.filetype = "text"
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "unsaved text" })
@@ -135,4 +159,4 @@ vim.bo.modified = false
 vim.api.nvim_exec_autocmds("BufWritePost", { buffer = 0 })
 assert(vim.diagnostic.is_enabled({ bufnr = 0 }), "Other filetypes must restore diagnostics after save")
 
-print("Lean checks passed: LSP, Blink, mappings, diagnostics after save, live Infoview, proof completion, and other filetypes")
+print("Lean checks passed: LSP, Blink, mappings, diagnostics after save, live Infoview, proof completion, abbreviations on insert leave, and other filetypes")

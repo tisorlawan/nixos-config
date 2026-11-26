@@ -116,6 +116,16 @@ Ruff uses the project's settings in `pyproject.toml`, `ruff.toml`, or `.ruff.tom
 The `ruff` executable must be on `PATH`. If Ruff is not attached, the save continues without format changes.
 This hook only formats Python. It does not apply lint fixes or sort imports.
 
+[ty](https://docs.astral.sh/ty/) provides type checking, hover, go-to-definition, and completion through `ty server`.
+ty reads `[tool.ty]` in `pyproject.toml` or a `ty.toml` file. Auto-import completions are off.
+The `ty` executable must be on `PATH`. Home Manager installs the ty 1.0.0 release binary until nixpkgs packages it.
+
+The `K` documentation popup renders the language server's markdown. It hides the `**` and backtick markers and the `#` heading markers.
+The line under the cursor stays rendered when you focus the popup with a second `K`.
+Markdown files keep `**` and backticks on screen so aligned tables still line up when rendering is on.
+When a popup has more text than fits, a scrollbar thumb in the `PmenuThumb` color covers part of its right border. The thumb follows the scroll position.
+Run `sh tests/hover.sh` to check the popup rendering and the scrollbar with the full configuration.
+
 # Lean 4
 
 Lean support uses [lean.nvim](https://github.com/Julian/lean.nvim) and Blink completion.
@@ -137,7 +147,7 @@ The local leader is two presses of `Space`. Use these keys in a Lean buffer:
 
 Use `gd` for definitions, `K` for interactive hover, and `gra` for code actions.
 The interactive hover uses a rounded border. Explicit border options from plugins take precedence.
-Unicode abbreviations use a backslash, such as `\forall` for `∀`.
+Unicode abbreviations use a backslash, such as `\forall` for `∀`. They expand when you leave insert mode, so the cursor stays put while you type. Type `\\` for a literal backslash.
 Use `lake build` from the project directory to check the full project.
 Run `sh tests/lean.sh` to check the Lean integration with the full config and a real language server.
 

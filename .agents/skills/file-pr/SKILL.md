@@ -22,7 +22,11 @@ GOOD
 > ✅ perf(server): cut websocket frame size by 70%+ with gzipping
 
 Open the description with a simple explanation of the problem based on the
-user's original prompt, then briefly explain the solution. Do not lead with an
+user's original prompt, then briefly explain the solution.
+Write the summary so a reviewer understands what changed and why without reading the code.
+Avoid naming internal functions, variables, classes, or file paths unless a specific identifier is essential to understanding the change (such as a public API, CLI flag, or user-facing config key).
+Don't use story for the problem, just state the problem and solution in simple understandable sentences.
+Do not lead with an
 implementation inventory:
 
 BAD

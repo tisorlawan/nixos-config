@@ -12,17 +12,22 @@ vm.runInContext(source + '\nthis.themes = themes;', catalog);
 const palettes = catalog.themes.flatMap(theme =>
   ['dark', 'light'].map(mode => ({ name: `${theme.id} ${mode}`, palette: theme[mode] })));
 
-test('bar text, accent text, and urgent text reach their ratios on their fills', () => {
+test('bar text, muted text, accent text, and urgent text reach their ratios on their fills', () => {
   for (const { name, palette } of palettes) {
-    const { text, activeText, focusFill, urgent, urgentFill } = catalog.barColors(palette);
+    const { text, mutedText, activeText, focusFill, urgent, urgentFill } = catalog.barColors(palette);
     const fills = [palette.panelBg, palette.chipDark, palette.chipLight, palette.chipBlue, palette.chipGreen];
 
     for (const fill of fills.concat([focusFill])) {
       assert.ok(catalog.contrast(text, fill) >= 7, `${name}: text ${text} on ${fill}`);
     }
-    for (const fill of [palette.panelBg, palette.chipBlue]) {
-      assert.ok(catalog.contrast(activeText, fill) >= 4.5, `${name}: activeText ${activeText} on ${fill}`);
+    for (const fill of [palette.panelBg, palette.chipLight]) {
+      assert.ok(catalog.contrast(mutedText, fill) >= 5.5, `${name}: mutedText ${mutedText} on ${fill}`);
     }
+    for (const fill of [palette.panelBg, palette.chipBlue]) {
+      assert.ok(catalog.contrast(activeText, fill) >= 5.5, `${name}: activeText ${activeText} on ${fill}`);
+    }
+    assert.ok(catalog.contrast(mutedText, palette.panelBg) < catalog.contrast(text, palette.panelBg),
+      `${name}: mutedText must stay fainter than text`);
     for (const fill of fills.concat([urgentFill])) {
       assert.ok(catalog.contrast(urgent, fill) >= 4.5, `${name}: urgent ${urgent} on ${fill}`);
     }

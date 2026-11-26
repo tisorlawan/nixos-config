@@ -26,7 +26,7 @@ TARGETS=(
   bash clang-format git tmux vim images scripts
   claude codex agents
   ghostty rclone
-  t3code codex-desktop tern
+  t3code codex-desktop chonk-gui tern
   cliproxyapi cli-quota account-reset-priority
 )
 
@@ -83,10 +83,12 @@ run_target() {
     scripts) link "$CFG/scripts" "$HOME/.scripts" ;;
 
     # Agent instructions and skills are shared by Claude Code, Codex, and opencode.
+    # ~/.claude-fable-ai is a second Claude Code config directory (CLAUDE_CONFIG_DIR).
     claude)
-      link .agents/AGENTS.md "$HOME/.claude/CLAUDE.md"
-      link .agents/commands "$HOME/.claude/commands"
-      link .agents/skills "$HOME/.claude/skills"
+      for dir in "$HOME/.claude" "$HOME/.claude-fable-ai"; do
+        link .agents/AGENTS.md "$dir/CLAUDE.md"
+        link .agents/skills "$dir/skills"
+      done
       ;;
     codex)
       link .agents/AGENTS.md "$HOME/.codex/AGENTS.md"
@@ -110,8 +112,9 @@ run_target() {
       ;;
 
     # Desktop wrappers use system Mesa instead of the inherited Nix graphics overrides.
-    # Not linked: com.t3tools.T3Code.desktop, which T3 regenerates on every launch.
-    t3code | codex-desktop)
+    # Not linked: com.t3tools.T3Code.desktop, which T3 regenerates on every launch, and
+    # gg.chonk.Chonk.desktop, which the Chonk installer writes.
+    t3code | codex-desktop | chonk-gui)
       link "$CFG/local/bin/$name" "$HOME/.local/bin/$name"
       link "$CFG/local/share/applications/$name.desktop" "$HOME/.local/share/applications/$name.desktop"
       ;;

@@ -1,107 +1,64 @@
 $env.config.show_banner = false
-$env.config.buffer_editor = "nvim"
-$env.config.history = {
-  file_format: sqlite
-  sync_on_enter: false
-  isolation: true
-  max_size: 500000
+
+# Use Starship for the prompt. env.nu generates this file, and starship.toml (written
+# by ~/.scripts/my-starship) marks Nushell prompts with "nu".
+use ($nu.cache-dir | path join starship.nu)
+
+# zoxide adds z and zi. env.nu generates this file.
+source ($nu.cache-dir | path join zoxide.nu)
+
+# `nvim` reuses a Neovim already open in the same Tern session. Load it before the
+# `n` alias so the alias points to this wrapper.
+source nvim.nu
+
+$env.VIRTUAL_ENV_DISABLE_PROMPT = true
+
+# Open a JSON file in Tern's JSON Explorer (the jsonx and json-cli Tern plugins).
+def jsonx [file: path] {
+  ^tern open --preview $file
 }
 
-alias mv = ^mv
-alias cp = ^cp
-alias rm = ^rm
-alias p8 = ping 8.8.8.8
-alias rn = sudo systemctl restart NetworkManager
-alias nn = nmtui-connect
-alias cat = bat --plain
-alias r = rsync -avzP
-alias lg = lazygit
-alias a = overlay use .venv/bin/activate.nu
-alias la = ls -a
-
-def gcloudc [--print] {
-    let token = (gcloud auth print-access-token | str trim)
-    if $print {
-        print $token
-    } else {
-        $token | xclip -selection clipboard
-    }
-}
-
-def l [] {
-    ls | sort-by modified
-}
-
-def ll [] {
-    ls -l | sort-by type | select name type mode user group modified
-}
-
-def lt [--level (-L): int] {
-    if ($level | is-empty) {
-        eza --tree
-    } else {
-        eza --tree -L $level
-    }
-}
-
-def cq [] { cargo run --quiet }
-def cqr [] { cargo run --quiet --release }
-def cr [] { cargo run }
-def crr [] { cargo run --release }
-
-
-def --env poetry-shell [] {
-    let venv = (poetry env info --path | str trim)
-    let bin = ($venv | path join "bin")
-
-    $env.VIRTUAL_ENV = $venv
-    $env.PATH = ($env.PATH | prepend $bin)
-
-    print $"Activated poetry env: ($venv)"
-}
-
-def --env poetry-deactivate [] {
-    if "VIRTUAL_ENV" in ($env | columns) {
-        let bin = ($env.VIRTUAL_ENV | path join "bin")
-        $env.PATH = ($env.PATH | where $it != $bin)
-        hide-env VIRTUAL_ENV
-        print "Poetry environment deactivated"
-    }
-}
-
+# Log uv in to the private gen-ai-internal and gen-ai-external indexes with one gcloud
+# token. The token expires in about an hour. Port of uv-glsdk in fish/lib/05_aliases.fish.
 def --env uv-glsdk [] {
-    $env.UV_INDEX_GEN_AI_INTERNAL_USERNAME = "oauth2accesstoken"
-    $env.UV_INDEX_GEN_AI_INTERNAL_PASSWORD = (gcloud auth print-access-token | str trim)
-    print "uv auth configured (expires in ~1 hour)"
+  let token = ^gcloud auth print-access-token | str trim
+
+  $env.UV_INDEX_GEN_AI_INTERNAL_USERNAME = "oauth2accesstoken"
+  $env.UV_INDEX_GEN_AI_INTERNAL_PASSWORD = $token
+  $env.UV_INDEX_GEN_AI_EXTERNAL_USERNAME = "oauth2accesstoken"
+  $env.UV_INDEX_GEN_AI_EXTERNAL_PASSWORD = $token
+  print "uv auth configured (expires in ~1 hour)"
 }
-alias pss = poetry-shell
-alias top = btop
 
-source ~/.config/nushell/.zoxide.nu
-source ~/.config/nushell/.atuin.nu
+# Log Poetry in to the private gen-ai-internal and gen-ai indexes with one gcloud token.
+# Port of poetry-glsdk in fish/lib/05_aliases.fish.
+def --env poetry-glsdk [] {
+  let token = ^gcloud auth print-access-token | str trim
 
-$env.config.keybindings = (
-  $env.config.keybindings
-  | where not (
-      $it.name == "atuin" and
-      $it.keycode == "up"
-    )
-)
+  $env.POETRY_HTTP_BASIC_GEN_AI_INTERNAL_USERNAME = "oauth2accesstoken"
+  $env.POETRY_HTTP_BASIC_GEN_AI_INTERNAL_PASSWORD = $token
+  $env.POETRY_HTTP_BASIC_GEN_AI_USERNAME = "oauth2accesstoken"
+  $env.POETRY_HTTP_BASIC_GEN_AI_PASSWORD = $token
+  print "poetry auth configured (expires in ~1 hour)"
+}
 
-let preferred_paths = [
-  ("~/.cargo/bin" | path expand)
-  ("~/.local/bin" | path expand)
-  ("~/.bun/bin" | path expand)
-  ("~/.opencode/bin" | path expand)
-  ("~/.scripts" | path expand)
-  ("~/go/bin" | path expand)
-  "/usr/local/sbin"
-  "/usr/local/bin"
-  "/usr/sbin"
-  "/usr/bin"
-  "/sbin"
-  "/bin"
-]
 
-$env.PATH = ($preferred_paths ++ ($env.PATH | where {|p| $p not-in $preferred_paths }))
-source "~/.cargo/env.nu"
+def lsi [pattern: string, dir: path = "."] {
+  ls $dir | where ($it.name | path basename) =~ ("(?i)" + $pattern)
+}
+
+alias a = overlay use .venv/bin/activate.nu
+
+
+# Network shortcuts, matching the fish aliases.
+alias nn = nmtui-connect
+alias rn = sudo systemctl restart NetworkManager
+alias n = nvim
+alias nf = ^nvim
+alias l = eza -1
+alias ll = eza -l
+alias lt = eza --tree
+alias lg = lazygit
+alias p8 = ping 8.8.8.8
+alias p = python
+

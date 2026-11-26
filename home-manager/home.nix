@@ -1,4 +1,5 @@
 { pkgs
+, lib
 , nixpkgs-unstable
 , inputs
 , ...
@@ -15,9 +16,23 @@ let
     paths = [ pkg ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
+      if [ ! -x ${pkg}/bin/${binary} ]; then
+        echo "nixGLWrapped: ${pkg}/bin/${binary} does not exist" >&2
+        exit 1
+      fi
+
       rm -f $out/bin/${binary}
       makeWrapper ${nixGLIntel}/bin/nixGLIntel $out/bin/${binary} \
         --add-flags ${pkg}/bin/${binary}
+
+      # Desktop entries and D-Bus services that run the binary by absolute path would skip nixGL.
+      for f in $out/share/applications/*.desktop $out/share/dbus-1/services/*.service; do
+        if [ -e "$f" ] && grep -q "${pkg}/bin/${binary}" "$f"; then
+          src=$(readlink -f "$f")
+          rm "$f"
+          sed "s|${pkg}/bin/${binary}|$out/bin/${binary}|g" "$src" > "$f"
+        fi
+      done
     '';
   };
   kittyPatched = pkgs.kitty.overrideAttrs (oldAttrs: {
@@ -51,6 +66,37 @@ let
     exec ${nixGLIntel}/bin/nixGLIntel ${kittyPatched}/bin/kitty "$@"
   '';
   neovimPython = pkgs.python3.withPackages (ps: with ps; [ pynvim ]);
+
+  # Neovim's Python language server. ty 1.0.0 shipped on 2026-12-01, and nixpkgs still
+  # packages 0.0.x, so install Astral's static musl release binary. Replace this with
+  # pkgs-unstable.ty once nixpkgs reaches 1.0.0.
+  ty = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+    pname = "ty";
+    version = "1.0.0";
+    src = pkgs.fetchurl {
+      url = "https://github.com/astral-sh/ty/releases/download/${finalAttrs.version}/ty-x86_64-unknown-linux-musl.tar.gz";
+      hash = "sha256-epNDWcanEV8OTKLDY0s4XsHvCHum1/B7hNLmqyJAqIQ=";
+    };
+    nativeBuildInputs = [ pkgs.installShellFiles ];
+
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 ty $out/bin/ty
+      installShellCompletion --cmd ty \
+        --bash <($out/bin/ty generate-shell-completion bash) \
+        --fish <($out/bin/ty generate-shell-completion fish) \
+        --zsh <($out/bin/ty generate-shell-completion zsh)
+      runHook postInstall
+    '';
+
+    meta = {
+      description = "Python type checker and language server";
+      homepage = "https://github.com/astral-sh/ty";
+      license = pkgs.lib.licenses.mit;
+      mainProgram = "ty";
+      platforms = [ "x86_64-linux" ];
+    };
+  });
 
   # SonarLint was first added on 2025-05-21 using nixpkgs rev 292fa7d4.
   # Pin to that revision to avoid current mvnHash mismatch from republished artifacts.
@@ -91,7 +137,7 @@ in
         (callPackage ./alacritty { })
         (callPackage ./ghostty { inherit inputs; })
         xterm
-        nushell
+        nixpkgs-unstable.nushell
         fish
       ];
 
@@ -168,7 +214,6 @@ in
         awscli2
         postman
         rclone
-        foliate
         anki-bin
       ];
 
@@ -242,6 +287,7 @@ in
       # Python, Ruby, and related ecosystem tools
       dynamicLanguages = [
         ruff
+        ty
         pyright
         basedpyright
         pkgs-unstable.pyrefly
@@ -356,10 +402,11 @@ in
         (lib.lowPrio inputs.neomacs.packages.${system}.default)
         (nixGLWrapped evince "evince")
         (nixGLWrapped sioyek "sioyek")
+        (nixGLWrapped foliate "foliate")
         nautilus
         pcmanfm
         (nixGLWrapped pkgs-unstable.xournalpp "xournalpp")
-        (nixGLWrapped telegram-desktop "telegram-desktop")
+        (nixGLWrapped pkgs-unstable.telegram-desktop "Telegram")
         (nixGLWrapped inlyne "inlyne")
         transmission_4-gtk
       ];
@@ -415,6 +462,7 @@ in
     "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
     "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
     "x-scheme-handler/postman" = [ "postman.desktop" ];
+    "x-scheme-handler/slack" = [ "slack.desktop" ];
   };
 
   xdg.portal = {
@@ -428,6 +476,15 @@ in
       hyprland.default = [ "hyprland" "gtk" ];
     };
   };
+
+  # Ubuntu's session dbus-daemon caches D-Bus service files and misses the profile switch, so
+  # D-Bus activation keeps starting the previous generation's binaries until it reloads.
+  home.activation.reloadDbusServices = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    if [ -n "''${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+      run ${pkgs.dbus}/bin/dbus-send --session --type=method_call \
+        --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig
+    fi
+  '';
 
   fonts.fontconfig.enable = true;
 
@@ -511,7 +568,10 @@ in
   #  /etc/profiles/per-user/agung-b-sorlawan/etc/profile.d/hm-session-vars.sh
 
   home.file = {
-    ".config/environment.d/90-rice-session.conf".text = ''
+    # systemd reads environment.d files in name order across all directories, and the last file wins.
+    # The name must sort after Ubuntu's /usr/lib/environment.d/99-environment.conf (a link to
+    # /etc/environment) and 990-snapd.conf, or services that start at boot lose ~/.local/bin.
+    ".config/environment.d/999-rice-session.conf".text = ''
       PATH=$HOME/.scripts:$HOME/.local/bin:$HOME/.nix-profile/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
       XDG_DATA_DIRS=$HOME/.nix-profile/share:/nix/var/nix/profiles/default/share:/usr/local/share:/usr/share
       LANG=en_US.UTF-8

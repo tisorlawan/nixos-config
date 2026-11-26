@@ -125,8 +125,12 @@ end
 
 
 function uv-glsdk
+    set -l token (gcloud auth print-access-token)
+
     set -gx UV_INDEX_GEN_AI_INTERNAL_USERNAME "oauth2accesstoken"
-    set -gx UV_INDEX_GEN_AI_INTERNAL_PASSWORD (gcloud auth print-access-token)
+    set -gx UV_INDEX_GEN_AI_INTERNAL_PASSWORD $token
+    set -gx UV_INDEX_GEN_AI_EXTERNAL_USERNAME "oauth2accesstoken"
+    set -gx UV_INDEX_GEN_AI_EXTERNAL_PASSWORD $token
     echo "uv auth configured (expires in ~1 hour)"
 end
 

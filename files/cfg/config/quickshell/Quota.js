@@ -32,6 +32,8 @@ function parseDocument(text) {
     const normalized = {
       id: account.id,
       name: account.name,
+      // Shown only when the name does not already show it.
+      email: typeof account.email === "string" && account.email !== account.name ? account.email : "",
       priority: Number.isInteger(account.priority) ? account.priority : null,
       error: account.error,
       windows: windows,
@@ -52,10 +54,11 @@ function parseDocument(text) {
   return { generatedAt: Date.parse(document.generated_at), groups: groups };
 }
 
-// Keep one account per provider: the account named preferredName, or else the first one.
+// Keep one account per provider: the account named or signed in as preferredName, or else the first one.
 function demoGroups(groups, preferredName) {
   return groups.map(group => {
-    const account = group.accounts.find(item => item.name === preferredName) || group.accounts[0];
+    const account = group.accounts.find(item => item.name === preferredName || item.email === preferredName)
+      || group.accounts[0];
 
     return Object.assign({}, group, { accounts: account ? [account] : [] });
   });

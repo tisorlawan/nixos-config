@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Chonk
+Comment=Review code changes; system Mesa graphics
+Exec="/home/agung-b-sorlawan/.local/bin/chonk-gui"
+TryExec=/home/agung-b-sorlawan/Applications/Chonk.AppImage
+Icon=gg.chonk.Chonk
+StartupWMClass=gg.chonk.Chonk
+Terminal=false
+Categories=Development;

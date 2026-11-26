@@ -1,0 +1,6 @@
+schema = 1
+id = "json-cli"
+name = "JSON Explorer from the shell"
+version = "0.1.0"
+description = "`tern open --preview FILE.json` opens FILE in the jsonx JSON Explorer. Needs the jsonx plugin."
+window = "window.luau"

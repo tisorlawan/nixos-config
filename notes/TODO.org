@@ -1,23 +1,30 @@
-* 23 November 2026
-** READ https://manthanguptaa.in/posts/llm_as_a_judge/
+* 14 December 2026
+** READ
+*** TODO https://pqc101.com/
+*** TODO https://learn-inference.com/
+*** TODO https://simonwillison.net/guides/agentic-engineering-patterns/
+*** TODO https://buttondown.com/hillelwayne/archive/formal-methods-theater/
+** TODO Coba propose evals skill
 ** TODO Logging gl-observability https://chat.google.com/room/AAQA-yhQs0Y/JUwCnbpt5GI/hB4Q_flka_0?cls=10
-** TODO Implement https://github.com/GDP-ADMIN/gl-sdk/issues/8313
 ** TODO PII Masking Feature for GLChat Admin (Grooming Feature Request Custom PII Masking)
 ** TODO email '[Djarum Feedback] User interface issue, AIP's PII masking - PII masking in agent sometimes masks the masked en'
-** DONE GLLM Privacy -- refactor(gllm-privacy): Migrate to built-in Python logging so apps control log levels (https://github.com/GDP-ADMIN/gl-sdk/pull/8638)
-** TODO NER -- fix: make LOG_LEVEL control the API's own logs (https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/249)
 ** GLLM Evals
+*** TODO Ramp up on DE agentic evals and help Alfan on Calendly evals
+*** TODO Implement https://github.com/GDP-ADMIN/gl-sdk/issues/8313
 *** TODO Update evals in nava etc gllm_inference-v0.6.189 (https://chat.google.com/room/AAQAE-LjMvQ/HYNGT4JirBg/5jZs3Rpq_fs?cls=10)
 *** TODO Upgrade GLLM Evals in MAB
-*** Review PR
-**** https://github.com/GDP-ADMIN/gl-sdk/pull/8675
-**** https://github.com/GDP-ADMIN/gl-sdk/pull/8692
-**** https://github.com/GDP-ADMIN/gl-sdk/pull/8697
 ** MAB
-*** Recommendation
-**** Use muse-ember for LAJ LLM https://chat.google.com/room/AAQA2VsQdXg/hSE-mnfT9LM/hSE-mnfT9LM?cls=10
-*** DONE Review PR
-**** DONE fix(transcription): return fallback string when Vertex ASR returns none (https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1285)
+*** TODO BCAF Smarter Astari security and model-change briefing (https://docs.google.com/document/d/14A527I3vnbJdWmnNVeqP0_BIVQKWjZyGR9A9_pxA62c/edit)
+*** TODO Recommendations
+**** TODO Use muse-ember for LAJ LLM https://chat.google.com/room/AAQA2VsQdXg/hSE-mnfT9LM/hSE-mnfT9LM?cls=10
+**** TODO Jd di recommendation sheet kt ganti ke or semua ya (https://chat.google.com/room/AAAA4wgSydA/bjCS3o8bLYs/bjCS3o8bLYs?cls=10)
+**** TODO Create luna vs open weight chinese LLM for AI Agent
+**** TODO Tiered recommendation
+**** TODO Impact kalo RAG cuma 2
+**** TODO cm fallback kita jadi beberapa ya
+     Di tier yg sama bisa ada
+     1. luna oai direct
+     2. luna OR azure
 *** TODO Handle API Key rotation
     1. request rotate OpenAI Prod (staging dan local nggak usah krn kita bisa create API key sendiri karena ada akses)
     2. request rotate OpenRouter Prod
@@ -28,14 +35,6 @@
 *** TODO Implement MAB skill
 *** TODO <PA Item> feat: add per-task performance benchmark (https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1090)
 *** TODO Create LLM recommendation in MAB FE
-*** TODO LLM Recommendations
-*** TODO Recommendations
-**** TODO Tiered recommendation
-**** TODO Impact kalo RAG cuma 2
-**** TODO cm fallback kita jadi beberapa ya
-     Di tier yg sama bisa ada
-     1. luna oai direct
-     2. luna OR azure
 *** TODO DE exploration
 *** TODO issue cost inference AIP https://docs.google.com/spreadsheets/d/1FW8J97BnwwcmdhPpkAIikMN4IqgSvFtgxEP9ER_fZFE/edit?gid=571881137#gid=571881137&range=A2
 *** TODO Untuk SLM run eval_suite sekali semua sesudah inference untuk semua row https://chat.google.com/room/AAQAAFd5mQk/2Q-GykZDIdg/C6kL_mR91VI?cls=10
@@ -53,26 +52,111 @@
 *** TODO [BACKLOG] calibrate semua benchmark
 *** TODO [BACKLOG] create skill to update code review leaderboard
 ** NER
-*** TODO feat: download the image's own model when LLM_MODELS is not set (https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/244)
+*** TODO Push pii-ner-training commit bc07bf6 and ship xlmr-lean-en-distill-trainemb-soup3
 *** TODO release the image so it apply the tracing reduction  (https://chat.google.com/room/AAQALJ1PW8g/cyCyDrOKR8w/cyCyDrOKR8w?cls=10 )
 *** TODO [GLChat NER] 2 findings - DAST scan #395
 *** TODO PERSON dipisah tab https://chat.google.com/room/AAQAYtQZtE0/a1sjC6GY-Ws/_okEaa3tb9s?cls=10
 *** TODO Make so that InvalidClientException is not recorded in sentry maybe (https://sentry.obrol.id/organizations/sentry-gdplabs/issues/159013/?environment=staging&project=16&query=is%3Aunresolved%20issue.priority%3A%5Bhigh%2C%20medium%5D&referrer=issue-stream)
-*** TODO fix tab between person name
 ** Meemo
 *** TODO NEW Summarization Approach https://chat.google.com/room/AAQAYdGYTVg/u4nohhxhT_I/u4nohhxhT_I?cls=10
 *** TODO End to end testing for summarization -> actually calling model
 ** GLLM Privacy
-*** TODO Feature Custom Masking
-**** https://docs.google.com/document/d/1lsFiOWLF_fTUra9TN1zWsErAt6P4QDhk-PXXCdDVcFw/edit?tab=t.y101264i3zdj#heading=h.bj79ljx9eqg8
-**** https://claude.ai/artifact/6oR9tphZaxpBbEuAi5gVtw
+*** TODO [feat(gllm-privacy): detect birth dates and employee identification numbers by default](https://github.com/GDP-ADMIN/gl-sdk/pull/9039) (in review; https://chat.google.com/room/AAQA-yhQs0Y/PiJ_BFsqU8U/JloLSbVVWa8?cls=10)
 *** TODO https://github.com/GDP-ADMIN/gl-sdk/issues/8392
 *** TODO Partial match https://chat.google.com/dm/kVRRkyAAAAE/HR0oKY3CR2Y/HR0oKY3CR2Y?cls=10
 *** TODO feat(gllm-privacy): support configurable URL-ignored entities (https://github.com/GDP-ADMIN/gl-sdk/pull/5431)
 *** TODO fix(gllm-privacy): match context at compound word boundaries (https://github.com/GDP-ADMIN/gl-sdk/pull/5953)
-*** TODO fix tab between person name
 *** TODO fix URL 'Text: Parag Agrawal (Former CEO/CTO of Twitter), email aku agung.b.sorlawan@gdplabs.id'
 *** TODO Review PRs
+
+* 7 December 2026
+** READ
+*** DONE https://hatchery.build/blog/the-bitter-lesson-for-agent-memory
+** MAB
+*** DONE [fix(inference): preserve Bedrock request fields and effort, and drive streaming from profiles](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1346)
+*** DONE [refactor: prevent worker lost-claim stalls, skip no-op model edits, and type CLI pricing](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1345)
+*** DONE [refactor: simplify SQL queries, inference setup, and dashboard state](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1344)
+*** DONE [docs(agents): trim outdated rituals and fixed recipes from AGENTS.md](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1343)
+*** DONE [fix(aip_data_analysis_agent): stop reasoning variants from timing out at 900 seconds instead of their configured 3600](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1340)
+*** DONE [feat(skill): add mab-release skill](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1337)
+*** DONE [refactor(evaluation): add typed evaluator contracts and decouple scoring and sheet export](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1336)
+*** DONE [fix(transcription): stop sending Google's location to non-Google models](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1332)
+*** DONE [chore: cut agent instructions and enforce typing with ruff so CI checks the rules](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1330)
+*** DONE [fix(google): retry a 502 from Google's token endpoint instead of failing the run launch](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1329)
+*** DONE [feat(calibration): fail AIP data analysis answers that leave out a requested chart](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1324)
+*** DONE [feat(calibration): calibrate Djarum Engineering Visual QA's judge so it fails wrong answers](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1318)
+*** DONE [feat(calibration): calibrate Botanica's judge so it stops failing correct refusals](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1315)
+*** DONE Update MAB Architecture and Design documents with C4 views (Context, Container, Component, and Code)
+*** DONE Review PR
+**** DONE [feat(skill): add fix-ci skill that fixes failing pull request checks](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1342)
+**** DONE [feat(skill): make add-benchmark create only a benchmark skeleton](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1341)
+**** DONE [feat(skill): add add-benchmark skill](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1339)
+**** DONE [feat(skill): add debug-failed-run skill](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1338)
+**** DONE [feat(skill): add weekly-recommendation skill](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1335)
+**** DONE [docs(setup): add a minimal .env.example](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1333)
+**** DONE [fix(validation): validate the Pegasus invoker with a video](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1331)
+**** DONE [feat(registry): price video models per second and add a Pegasus invoker](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1326)
+**** DONE [feat(benchmarks): report pass@k and pass^k with configurable k (#1208)](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1225)
+** GLLM Privacy
+*** DONE [feat(gllm-privacy): support custom string and regex masking](https://github.com/GDP-ADMIN/gl-sdk/pull/8784) (released gllm_privacy-v0.4.47)
+** NER
+*** DONE [feat: upgrade FastAPI and gllm-privacy and reject oversized request bodies](https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/251) (released release-v0.0.1b66)
+*** DONE [data: rebalance pii-brand dev split to match test and enable load_best_model](https://github.com/GDP-ADMIN/pii-ner-training/pull/11)
+*** DONE [chore: remove quantization pipeline and add ONNX weight split script](https://github.com/GDP-ADMIN/pii-ner-training/pull/10)
+*** DONE [refactor: fix eval and quantization bugs, deduplicate BIO/inference, and adopt ruff and ty](https://github.com/GDP-ADMIN/pii-ner-training/pull/9)
+*** DONE [refactor: focus repository on NER/PII token classification and flatten package](https://github.com/GDP-ADMIN/pii-ner-training/pull/8)
+
+* 30 November 2026
+** READ
+*** DONE https://www.nature.com/articles/d41586-026-03876-5
+** MAB
+*** DONE [fix(seed): imported imported reasoning runs variant](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1325)
+*** DONE [fix(aip): stop concurrent data analysis queries from saving each other's charts](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1322)
+*** DONE [fix(evaluation): score an empty answer FAIL instead of a judge error](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1314)
+*** DONE [feat(calibration): calibrate a benchmark's judge against the reviewers' ratings](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1313)
+*** DONE Review PR
+**** DONE [chore(openrouter): rotate local key](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1320)
+**** DONE [Chore(staging): rotate openrouter staging](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1317)
+** GLLM Privacy
+*** DONE [chore(gllm-privacy): apply blank-line and module-order style rules to all Python files](https://github.com/GDP-ADMIN/gl-sdk/pull/8823)
+
+* 23 November 2026
+** READ
+*** DONE https://manthanguptaa.in/posts/llm_as_a_judge/
+** GLLM Evals
+*** DONE Review PR
+**** DONE [feat(gllm-evals)!: jev as judge PR_4: enable native Jev judging for conversational DeepEval metrics](https://github.com/GDP-ADMIN/gl-sdk/pull/8675)
+**** DONE [feat(gllm-evals)!: jev as judge PR_5: enable native Jev judging for conversational generation metrics](https://github.com/GDP-ADMIN/gl-sdk/pull/8692)
+**** DONE [feat(gllm-evals): jev as judge PR_6: enable native Jev judging for conversational retrieval and tool metrics](https://github.com/GDP-ADMIN/gl-sdk/pull/8697)
+**** DONE [feat(gllm-evals) jev as judge PR_7: add Jev judging to Conversational GEval](https://github.com/GDP-ADMIN/gl-sdk/pull/8726)
+** MAB
+*** DONE [feat(dashboard): flag non-ZDR models in tables and filter by ZDR](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1309)
+*** DONE [feat(performance): measure embedding task performance without corpus indexing or vector search](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1306)
+*** DONE [fix(registry): correct stale ZDR flags on 32 deployments and check them hourly](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1304)
+*** DONE [feat(pricing): bill embedding images per 1B pixels, and record Gemini image tokens](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1303)
+*** DONE [feat: benchmark TwelveLabs Marengo 3.0 on Bedrock, with embedding run costs](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1286)
+*** DONE [fix(embedding): run Perplexity and other OpenRouter embeddings on text and images](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1291)
+*** DONE [fix(inference): fail at once when DNS cannot resolve the provider host](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1290)
+*** DONE [fix(embedding): return one vector per input from gemini-embedding-2 batches](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1289)
+*** DONE [fix(embedding): use Vertex AI for Google embeddings and automatic review for multimodal embeddings](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1288)
+*** DONE [fix(sheets): say which sheet and service account lack access instead of an empty error](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1287)
+*** DONE [feat: improve table comparison](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1284)
+*** DONE [chore: update OpenAI API Key for local and staging](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1283)
+*** DONE [feat(aa): reset AA scores and refresh for Intelligence Index v5.0.1](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1280)
+*** DONE [chore: update GLChat staging API Key](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1281)
+*** DONE Review PR
+**** DONE [feat(video-captioning): score caption lines in the wrong language as 0](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1305)
+**** DONE [feat(transcription): run dedicated ASR and video transcription on OpenRouter](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1302)
+**** DONE [fix(transcription): return fallback string when Vertex ASR returns none](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1285)
+**** DONE [chore(deps): upgrade gllm-evals to 0.1.51](https://github.com/GDP-ADMIN/model-accuracy-benchmarking/pull/1278)
+** NER
+*** DONE [fix(build): split local PyPI and CI FIPS dependency groups](https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/250)
+*** DONE [fix: make LOG_LEVEL control the API's own logs](https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/249)
+*** DONE Review PR
+**** DONE [fix(docker): check real ELF linkage in the FIPS scan, load DB drivers](https://github.com/GDP-ADMIN/gdplabs-ner-api/pull/247)
+** GLLM Privacy
+*** DONE [docs(gllm-privacy): update PII masking tutorial and GLLM-PRIV error codes](https://github.com/GDP-ADMIN/gl-sdk/pull/8760)
+*** DONE [refactor(gllm-privacy): Migrate to built-in Python logging so apps control log levels](https://github.com/GDP-ADMIN/gl-sdk/pull/8638)
 
 * 16 November 2026
 ** GLLM Docproc

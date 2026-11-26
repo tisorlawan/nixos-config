@@ -18,7 +18,7 @@
       "src": "https://github.com/dmtrKovalenko/fff.nvim"
     },
     "gitsigns.nvim": {
-      "rev": "e8f006abb20133f4914309d6173824dfedd8fd80",
+      "rev": "8ea60d7e3a4379bc1700231d4e5c8869175a6967",
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "gruvbox": {
@@ -30,11 +30,11 @@
       "src": "https://github.com/rebelot/kanagawa.nvim"
     },
     "lean.nvim": {
-      "rev": "6c0eef7a64a5ddff4889a8be19e4f6079c8cb55f",
+      "rev": "3e37a39482bcbad6519d564477a97b6520c26230",
       "src": "https://github.com/Julian/lean.nvim"
     },
     "leap.nvim": {
-      "rev": "5af48b78f6c1310ab1f61131d785387faae4cdd4",
+      "rev": "2f71549c519d8c047b3e3fd3c42261a6981998bc",
       "src": "https://codeberg.org/andyg/leap.nvim"
     },
     "lsp-progress.nvim": {
@@ -54,7 +54,7 @@
       "src": "https://github.com/nvim-neo-tree/neo-tree.nvim"
     },
     "neogit": {
-      "rev": "0468adaa4af22ede35c0df6bdd81e93a9c217733",
+      "rev": "457b23793b7dff056a30aefec84408c1d8184867",
       "src": "https://github.com/NeogitOrg/neogit"
     },
     "no-clown-fiesta.nvim": {
@@ -70,7 +70,7 @@
       "src": "https://github.com/windwp/nvim-autopairs"
     },
     "nvim-treesitter": {
-      "rev": "52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b",
+      "rev": "d3b72927d068ca6d30a7e2abf2eea660a14414a9",
       "src": "https://github.com/nvim-treesitter/nvim-treesitter"
     },
     "org-bullets.nvim": {
@@ -78,7 +78,7 @@
       "src": "https://github.com/nvim-orgmode/org-bullets.nvim"
     },
     "orgmode": {
-      "rev": "0a4344a2e9fe8bf39543eecf7e8dfacea9867d9d",
+      "rev": "65eed3046dd599f20392bc8b1ec87e98f2eb492c",
       "src": "https://github.com/nvim-orgmode/orgmode"
     },
     "outline.nvim": {
@@ -94,7 +94,7 @@
       "src": "https://github.com/nvim-lua/plenary.nvim"
     },
     "render-markdown.nvim": {
-      "rev": "a67f826164c38c836fc6060f32b275c4c43317a7",
+      "rev": "54380ca2a56c2b4d87e6225bcbd4acc9e2411392",
       "src": "https://github.com/MeanderingProgrammer/render-markdown.nvim"
     },
     "rose-pine": {
@@ -118,7 +118,7 @@
       "src": "https://github.com/SCJangra/table-nvim"
     },
     "tokyonight": {
-      "rev": "cdc07ac78467a233fd62c493de29a17e0cf2b2b6",
+      "rev": "d8e9ca64c0b8e574051f14bf1486ecd12b81de89",
       "src": "https://github.com/folke/tokyonight.nvim"
     },
     "trouble.nvim": {
@@ -126,7 +126,7 @@
       "src": "https://github.com/folke/trouble.nvim"
     },
     "vim-dirvish": {
-      "rev": "4cbf39ce024c57f700c4d5502cc172ea91d69360",
+      "rev": "a92cb792b0246e757c5c1e86acee054d670a206d",
       "src": "https://github.com/justinmk/vim-dirvish"
     },
     "vim-dirvish-dovish": {

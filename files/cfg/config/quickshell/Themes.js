@@ -132,11 +132,14 @@ const themes = [
     // green (#ecf5ed), at the same lightness and chroma. generate.cjs (omp)
     // and nvim/init.lua use the same ramp. Brave gets a whiter green seed,
     // since panelBg gives it a bright green frame.
+    // The accents are Everforest's with only their OKLCH lightness lowered, so
+    // text in them reaches 4.5:1 on panelBg (Everforest's own reach 2.2-3.3:1).
+    // generate.cjs (omp) uses the same accents.
     light: {
       panelBg: "#f4fef5", panelBorder: "#dbe9dd", browserSeed: "#f9fbf9",
-      text: "#5c6a72", mutedText: "#939f91", activeText: "#3a94c5", urgent: "#f85552",
+      text: "#5c6a72", mutedText: "#939f91", activeText: "#1a7cab", urgent: "#d83538",
       chipDark: "#ebf9ec", chipLight: "#e0eee2", chipBlue: "#e9f0e9", chipGreen: "#f0f1d2",
-      red: "#f85552", green: "#8da101", yellow: "#dfa000", blue: "#3a94c5", magenta: "#df69ba", cyan: "#35a77c"
+      red: "#d83538", green: "#6c7b02", yellow: "#986c00", blue: "#1a7cab", magenta: "#bb4899", cyan: "#05845d"
     }
   },
   {
@@ -205,8 +208,12 @@ function readable(fg, backgrounds, ratio) {
 //               chip, under bold text.
 //   text        palette text, at 7:1 on the panel, every chip fill, and
 //               focusFill.
-//   activeText  palette activeText, at 4.5:1 on the panel and chipBlue, where
-//               it marks quota bars and selections.
+//   mutedText   palette mutedText, at 5.5:1 on the panel and chipLight, where
+//               it labels quota rows and hovered panel options. 5.5:1 keeps
+//               the small secondary text legible and still below text.
+//   activeText  palette activeText, at 5.5:1 on the panel and chipBlue, where
+//               it marks headings, quota bars, and selections. It matches
+//               mutedText so an accent never reads fainter than a label.
 //   urgentFill  30% of urgent mixed into panelBg: the urgent workspace chip.
 //   urgent      palette urgent, at 4.5:1 on the panel, every chip fill, and
 //               urgentFill: the urgent workspace number and alert text.
@@ -220,7 +227,8 @@ function barColors(palette) {
   return {
     focusFill,
     text: readable(palette.text, fills.concat([focusFill]), 7),
-    activeText: readable(palette.activeText, [palette.panelBg, palette.chipBlue], 4.5),
+    mutedText: readable(palette.mutedText, [palette.panelBg, palette.chipLight], 5.5),
+    activeText: readable(palette.activeText, [palette.panelBg, palette.chipBlue], 5.5),
     urgentFill,
     urgent: readable(palette.urgent, fills.concat([urgentFill]), 4.5)
   };

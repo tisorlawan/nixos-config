@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Read plan limits for the Claude and Codex accounts stored by CLIProxyAPI, and the Antigravity login T3 keeps for agy.
+"""Read plan limits for the Claude and Codex accounts stored by CLIProxyAPI, and for T3's Antigravity instances.
 
-Token files are only read, never written: the proxy and agy own them. An expired Antigravity
-access token is refreshed in memory only.
+Proxy tokens are only read, never refreshed: the proxy owns refresh-token rotation.
+Antigravity quota comes from agy itself in headless mode, so this service never touches an Antigravity token.
 """
 from __future__ import annotations
 import datetime as dt
 import functools
+import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -18,23 +20,9 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from quota_cache import UsageCache
+from quota_cache import ReadError, UsageCache
 
 AUTH_DIR = Path(os.environ.get("CLI_PROXY_AUTH_DIR", "~/.cli-proxy-api")).expanduser()
-# T3 keeps one agy login per Antigravity provider instance.
-ANTIGRAVITY_TOKENS = "userdata/providers/antigravity/*/antigravity-acp/antigravity-oauth-token"
-T3_HOME = Path("~/.t3").expanduser()
-# Antigravity's installed-app OAuth client, copied from the agy binary. It stays out of this public repo.
-ANTIGRAVITY_CLIENT = Path("~/.config/cli-quota/antigravity-client.json").expanduser()
-# agy talks to the daily host. The production host serves other models and keeps separate quota.
-ANTIGRAVITY_BASE = "https://daily-cloudcode-pa.googleapis.com/v1internal"
-ANTIGRAVITY_FALLBACK_VERSION = "1.5.13"
-ANTIGRAVITY_METADATA = {"ideType": "ANTIGRAVITY"}
-# The summary buckets the widget shows. Gemini 4 Argon has its own weekly bucket, which is left out.
-ANTIGRAVITY_BUCKETS = {"gemini-5h": "Gemini 5h", "gemini-weekly": "Gemini 7d"}
-ANTIGRAVITY_EXPIRED = "Sign-in expired. Sign in to Antigravity again in T3."
-GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-TOKEN_MARGIN = dt.timedelta(minutes=1)
 CLAUDE_BASE = "https://api.anthropic.com/api"
 # cedar_ember asks for the banked usage-limit resets; skip_spend leaves out the dollar spend.
 CLAUDE_URL = f"{CLAUDE_BASE}/oauth/usage?cedar_ember=1&skip_spend=1"
@@ -43,6 +31,18 @@ CODEX_BASE = "https://chatgpt.com/backend-api/wham"
 CODEX_URL = f"{CODEX_BASE}/usage"
 CODEX_RESETS_URL = f"{CODEX_BASE}/rate-limit-reset-credits"
 CACHE_SECONDS = 60
+T3_SETTINGS = Path("~/.t3/userdata/settings.json").expanduser()
+T3_ANTIGRAVITY_DIR = Path("~/.t3/userdata/providers/antigravity").expanduser()
+AGY_STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "cli-quota"
+# Over SSH, agy reads the login file in --gemini_dir instead of the desktop keyring. T3 sets the same
+# placeholder, so each instance's agy uses its own login.
+AGY_ENVIRONMENT = {"SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0"}
+# agy waits forever when it has no login, so a run that takes longer than this is stopped.
+AGY_TIMEOUT_SECONDS = 30
+ANTIGRAVITY_BUCKETS = {"gemini-5h": "Gemini 5h", "gemini-weekly": "Gemini 7d"}
+ANTIGRAVITY_SIGN_IN = "Not signed in. Sign in to this Antigravity instance in T3."
+# agy logs this line after it loads the instance's login.
+AGY_SIGNED_IN = re.compile(r"OAuth: authenticated successfully as (\S+@\S+)")
 _usage_cache = UsageCache()
 EXPIRED = "Sign-in expired. Send a request through the proxy to refresh it."
 RESET_MESSAGES = {
@@ -70,24 +70,6 @@ def claude_user_agent() -> str:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         version = CLAUDE_FALLBACK_VERSION
     return f"claude-cli/{version} (external, cli)"
-
-
-@functools.lru_cache(maxsize=1)
-def antigravity_user_agent() -> str:
-    """Identify as the installed agy CLI.
-
-    loadCodeAssist leaves out the project unless the caller is Antigravity, and retrieveUserQuotaSummary
-    returns the Gemini groups only to a recent `antigravity/cli/<version>`. Version 1.0.0 gets only Claude and GPT.
-    """
-    try:
-        version = subprocess.run(["agy", "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        version = ""
-
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        version = ANTIGRAVITY_FALLBACK_VERSION
-
-    return f"antigravity/cli/{version}"
 
 
 def claude_headers(auth: dict) -> dict:
@@ -161,8 +143,8 @@ def codex_windows(payload: dict) -> list[dict]:
 def read_account(auth: dict, fetch) -> dict:
     kind = auth.get("type")
     priority = auth.get("priority")
-    account = {"provider": kind, "name": auth.get("email") or kind, "windows": [], "error": "",
-        "priority": priority if type(priority) is int else None, "available": None}
+    account = {"provider": kind, "name": auth.get("email") or kind, "email": auth.get("email"), "windows": [],
+        "error": "", "priority": priority if type(priority) is int else None, "available": None}
     token = auth.get("access_token")
     if not token:
         account["error"] = EXPIRED
@@ -196,24 +178,26 @@ def iso_time(timestamp) -> str | None:
     return dt.datetime.fromtimestamp(timestamp, dt.timezone.utc).isoformat() if timestamp is not None else None
 
 
-def usage_error(snapshot, expired: str = EXPIRED) -> str:
+def usage_error(snapshot) -> str:
+    if snapshot.detail:
+        return snapshot.detail
     if snapshot.status == 429:
         when = dt.datetime.fromtimestamp(snapshot.retry_at).astimezone().strftime("%H:%M")
         return f"Rate limited. Next quota check at {when}."
     if snapshot.status in (401, 403):
-        return expired
+        return EXPIRED
     if snapshot.status is not None:
         return f"Provider returned HTTP {snapshot.status}."
     return "Provider unreachable."
 
 
-def with_snapshot(account: dict, snapshot, expired: str = EXPIRED) -> dict:
+def with_snapshot(account: dict, snapshot) -> dict:
     """Add the cache state of the account's last provider read; `snapshot` is None when nothing was read."""
     account["updated_at"] = iso_time(snapshot.updated_at) if snapshot else None
     account["retry_at"] = iso_time(snapshot.retry_at) if snapshot and snapshot.failed else None
 
     if snapshot and snapshot.failed:
-        account["error"] = usage_error(snapshot, expired)
+        account["error"] = usage_error(snapshot)
 
         if snapshot.updated_at is not None:
             account["error"] += " Quota is out of date."
@@ -221,8 +205,8 @@ def with_snapshot(account: dict, snapshot, expired: str = EXPIRED) -> dict:
     return account
 
 
-def collect_quota(auth_dir: Path = AUTH_DIR, fetch=http_get, cache=None, antigravity_tokens=(),
-        post=http_post, antigravity_client: Path = ANTIGRAVITY_CLIENT) -> dict:
+def collect_quota(auth_dir: Path = AUTH_DIR, fetch=http_get, cache=None, antigravity=(), run_usage=None) -> dict:
+    """`antigravity` lists T3's Antigravity instances; `run_usage` reads one (agy by default)."""
     if cache is None:
         cache = UsageCache()
 
@@ -246,127 +230,160 @@ def collect_quota(auth_dir: Path = AUTH_DIR, fetch=http_get, cache=None, antigra
 
         accounts.append(with_snapshot({"id": path.stem, **read_account(auth, cached_fetch)}, snapshot))
 
-    for path in antigravity_tokens:
-        account = read_antigravity(Path(path), cache, post, antigravity_client)
-
-        if account is not None:
-            accounts.append(account)
+    for instance in antigravity:
+        accounts.append(read_antigravity(instance, cache, run_usage or run_agy_usage))
 
     return {"generated_at": dt.datetime.now(dt.timezone.utc).isoformat(), "accounts": accounts}
 
 
 @dataclass(frozen=True)
-class AntigravityLogin:
-    email: str
-    access_token: str
-    refresh_token: str
-    expiry: dt.datetime
+class AntigravityInstance:
+    """A T3 Antigravity provider instance and the folder where its agy keeps the login."""
+
+    id: str
+    name: str
+    folder: Path
 
 
-def parse_antigravity_login(document) -> AntigravityLogin | None:
-    """agy's token file, or None when it is not one."""
-    token = document.get("token") if isinstance(document, dict) else None
+@dataclass(frozen=True)
+class AgyUsage:
+    """agy's `/usage` data and the email agy signed in as, or None when its log names no account."""
 
+    data: dict
+    email: str | None
+
+
+def antigravity_instances(settings_path: Path = T3_SETTINGS, root: Path = T3_ANTIGRAVITY_DIR) -> list[AntigravityInstance]:
+    """T3's enabled Antigravity instances. T3 names each instance folder after the SHA-256 of the instance ID."""
     try:
-        login = AntigravityLogin(str(document.get("id_token_email") or ""), str(token["access_token"]),
-            str(token["refresh_token"]), dt.datetime.fromisoformat(token["expiry"]))
-    except (KeyError, TypeError, ValueError):
-        return None
-
-    return login if login.expiry.tzinfo is not None else None
-
-
-def load_antigravity_client(path: Path) -> dict | None:
-    try:
-        client = json.loads(Path(path).read_text())
+        settings = json.loads(Path(settings_path).read_text())
     except (OSError, ValueError):
-        return None
+        return []
 
-    if not isinstance(client, dict) or not client.get("client_id") or not client.get("client_secret"):
-        return None
+    instances = settings.get("providerInstances") if isinstance(settings, dict) else None
 
-    return {"client_id": client["client_id"], "client_secret": client["client_secret"]}
+    if not isinstance(instances, dict):
+        return []
 
-
-def refresh_google_token(login: AntigravityLogin, client: dict, post) -> str:
-    """A fresh access token for this read only. Google keeps the refresh token, so agy's file stays valid."""
-    try:
-        reply = post(GOOGLE_TOKEN_URL, {}, {"grant_type": "refresh_token", "refresh_token": login.refresh_token,
-            **client})
-    except urllib.error.HTTPError as failure:
-        # Google answers a revoked or expired refresh token with HTTP 400 invalid_grant.
-        if failure.code == 400:
-            raise urllib.error.HTTPError(failure.url, 401, "Refresh token rejected.", failure.headers,
-                None) from None
-        raise
-
-    token = reply.get("access_token") if isinstance(reply, dict) else None
-
-    if not isinstance(token, str) or not token:
-        raise ValueError("Google returned no access token.")
-
-    return token
+    return [AntigravityInstance(key, str(value.get("displayName") or key),
+        Path(root) / hashlib.sha256(key.encode()).hexdigest())
+        for key, value in sorted(instances.items())
+        if isinstance(value, dict) and value.get("driver") == "antigravity" and value.get("enabled", True) is not False]
 
 
-def antigravity_quota(access_token: str, post) -> dict:
-    """The quota summary of the account's project: a weekly and a 5-hour bucket per model group."""
-    headers = {"User-Agent": antigravity_user_agent(), "Authorization": f"Bearer {access_token}"}
-    assist = post(f"{ANTIGRAVITY_BASE}:loadCodeAssist", headers, {"metadata": ANTIGRAVITY_METADATA})
-    project = assist.get("cloudaicompanionProject") if isinstance(assist, dict) else None
+def read_antigravity(instance: AntigravityInstance, cache: UsageCache, run_usage) -> dict:
+    account = {"id": f"t3-{instance.id}", "provider": "antigravity", "name": instance.name, "email": None,
+        "windows": [], "error": "", "priority": None, "available": None}
 
-    if not project:
-        raise ValueError("Antigravity returned no project.")
-
-    return post(f"{ANTIGRAVITY_BASE}:retrieveUserQuotaSummary", headers, {"project": project})
-
-
-def antigravity_windows(payload: dict) -> list[dict]:
-    """The 5-hour and weekly limit that Gemini models share, 5 hours first.
-
-    Protobuf JSON leaves out zero values, so a bucket without remainingFraction is used up.
-    """
-    buckets = {bucket["bucketId"]: bucket for group in payload.get("groups") or [] if isinstance(group, dict)
-        for bucket in group.get("buckets") or [] if isinstance(bucket, dict)
-        and bucket.get("bucketId") in ANTIGRAVITY_BUCKETS
-        and isinstance(bucket.get("remainingFraction", 0), (int, float))}
-
-    return [window(label, 100 * (1 - buckets[key].get("remainingFraction", 0)), buckets[key].get("resetTime"))
-        for key, label in ANTIGRAVITY_BUCKETS.items() if key in buckets]
-
-
-def read_antigravity(path: Path, cache: UsageCache, post, client_path: Path) -> dict | None:
-    """One agy login's quota, or None when the file is not a login."""
-    try:
-        login = parse_antigravity_login(json.loads(path.read_text()))
-    except (OSError, ValueError):
-        login = None
-
-    if login is None:
-        return None
-
-    # The folder above antigravity-acp/ is T3's provider instance.
-    account_id = f"antigravity-{path.parents[1].name[:8]}"
-    account = {"id": account_id, "provider": "antigravity", "name": login.email or "Antigravity", "windows": [],
-        "error": "", "priority": None, "available": None}
-    expired = login.expiry < dt.datetime.now(dt.timezone.utc) + TOKEN_MARGIN
-    client = load_antigravity_client(client_path) if expired else None
-
-    if expired and client is None:
-        account["error"] = f"Sign-in expired, and {client_path} is missing, so it cannot be refreshed."
+    # Without a login file agy waits for a sign-in, so do not start it.
+    if not (instance.folder / "antigravity-acp" / "antigravity-oauth-token").is_file():
+        account["error"] = ANTIGRAVITY_SIGN_IN
 
         return with_snapshot(account, None)
 
-    def load():
-        token = refresh_google_token(login, client, post) if expired else login.access_token
+    def read() -> dict:
+        usage = run_usage(instance)
 
-        return antigravity_quota(token, post)
+        return {"windows": antigravity_windows(usage.data), "email": usage.email}
 
-    snapshot = cache.read("antigravity", account_id, load)
+    snapshot = cache.read("antigravity", account["id"], read)
 
     if snapshot.payload is not None:
-        account["windows"] = antigravity_windows(snapshot.payload)
+        account["windows"] = snapshot.payload["windows"]
+        account["email"] = snapshot.payload["email"]
 
-    return with_snapshot(account, snapshot, ANTIGRAVITY_EXPIRED)
+    return with_snapshot(account, snapshot)
+
+
+def run_agy_usage(instance: AntigravityInstance, agy: str = "agy", timeout: float = AGY_TIMEOUT_SECONDS,
+        state_dir: Path = AGY_STATE_DIR) -> AgyUsage:
+    """Run `/usage` in agy's headless mode with the instance's own login and return agy's quota data.
+
+    The command spends no model tokens. agy overwrites one log file per instance instead of adding a log per run.
+    """
+    state_dir.mkdir(parents=True, exist_ok=True)
+    log_file = state_dir / f"agy-{instance.id}.log"
+    command = [agy, f"--gemini_dir={instance.folder}", "--app_data_dir=antigravity-acp", "-p", "/usage",
+        "--output-format", "json", "--log-file", str(log_file)]
+
+    try:
+        process = subprocess.Popen(command, cwd=state_dir, env={**os.environ, **AGY_ENVIRONMENT},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            start_new_session=True)
+    except OSError:
+        raise ReadError("agy is not installed or not on PATH.") from None
+
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # agy starts helper processes, so stop the whole group.
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+
+        raise ReadError(f"agy did not answer within {timeout:g} seconds. Check this instance's sign-in in T3.") from None
+
+    try:
+        reply = json.loads(output)
+    except ValueError:
+        raise ReadError(f"agy exited with code {process.returncode} and no quota.") from None
+
+    if not isinstance(reply, dict):
+        raise ReadError("agy returned no quota.")
+
+    command = reply.get("command")
+    data = command.get("data") if isinstance(command, dict) else None
+
+    if reply.get("status") != "SUCCESS" or not isinstance(data, dict):
+        # agy puts a failure in `error`, or in `response` for some replies. Only the first line fits the widget:
+        # later lines hold instructions and long URLs.
+        details = str(reply.get("error") or reply.get("response") or "no details").strip().splitlines()[0]
+
+        raise ReadError(f"agy could not read the quota: {details[:160]}")
+
+    return AgyUsage(data, agy_email(log_file))
+
+
+def agy_email(log_file: Path) -> str | None:
+    """The account agy signed in as during the run that wrote `log_file`."""
+    try:
+        log = log_file.read_text(errors="replace")
+    except OSError:
+        return None
+
+    emails = AGY_SIGNED_IN.findall(log)
+
+    return emails[-1] if emails else None
+
+
+def antigravity_windows(usage: dict) -> list[dict]:
+    """The Gemini 5-hour and weekly limits from agy's `/usage` data, 5 hours first.
+
+    agy leaves out remaining_fraction when it is 0, so a bucket without it is used up.
+    An unused bucket has the zero time as its reset, which means no reset is scheduled.
+    """
+    buckets = {bucket.get("id"): bucket for group in usage.get("groups") or [] if isinstance(group, dict)
+        for bucket in group.get("buckets") or [] if isinstance(bucket, dict)}
+    windows = []
+
+    for key, label in ANTIGRAVITY_BUCKETS.items():
+        bucket = buckets.get(key)
+
+        if bucket is None:
+            continue
+
+        remaining = bucket.get("remaining_fraction", 0)
+
+        if not isinstance(remaining, (int, float)) or isinstance(remaining, bool):
+            raise ReadError("agy returned a quota in an unknown format.")
+
+        reset = bucket.get("reset_time")
+        scheduled = isinstance(reset, str) and not reset.startswith("1970-")
+        windows.append(window(label, 100 * (1 - remaining), reset if scheduled else None))
+
+    if not windows:
+        raise ReadError("agy returned no Gemini quota for this account.")
+
+    return windows
 
 
 class ResetError(Exception):
@@ -539,7 +556,6 @@ def cached_quota(**kwargs) -> dict:
     """Share one provider read across browser tabs and refreshes."""
     with _lock:
         if _cache["value"] is None or time.monotonic() - _cache["at"] > CACHE_SECONDS:
-            _cache["value"] = collect_quota(cache=_usage_cache,
-                antigravity_tokens=sorted(T3_HOME.glob(ANTIGRAVITY_TOKENS)), **kwargs)
+            _cache["value"] = collect_quota(cache=_usage_cache, antigravity=antigravity_instances(), **kwargs)
             _cache["at"] = time.monotonic()
         return _cache["value"]

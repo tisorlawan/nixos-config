@@ -64,6 +64,7 @@ format = """
 \$battery\\
 \$time\\
 \$status\\
+\$shell\\
 \$character"""
 
 [aws]
@@ -152,6 +153,15 @@ symbol = " "
 
 [swift]
 symbol = "ﯣ "
+
+# Mark Nushell prompts. Fish shows nothing because its indicator is empty.
+# The trailing space is part of nu_indicator so fish gets no stray space.
+[shell]
+disabled = false
+fish_indicator = ""
+nu_indicator = "nu "
+style = "bold purple"
+format = "[\$indicator](\$style)"
 EOF
 
 echo "Starship config updated"

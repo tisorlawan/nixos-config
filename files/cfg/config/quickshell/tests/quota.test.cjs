@@ -76,6 +76,24 @@ test('demo mode keeps the preferred account per provider, or else the first acco
   assert.equal(groups[0].accounts.length, 2);
 });
 
+test('show the email only when it differs from the account name', () => {
+  const accounts = parse([
+    account('antigravity', [], { name: 'zotty', email: 'zotty@example.com' }),
+    account('antigravity', [], { name: 'lad', email: null }),
+    account('claude', [], { email: 'claude@example.com' }),
+    account('codex')
+  ]).groups.flatMap(group => group.accounts);
+  assert.deepEqual(Array.from(accounts, item => item.email), ['zotty@example.com', '', '', '']);
+});
+
+test('demo mode also finds the preferred account by its email', () => {
+  const groups = parse([
+    account('antigravity', [], { id: 't3-lad', name: 'lad', email: 'lad@example.com' }),
+    account('antigravity', [], { id: 't3-main', name: 'main', email: 'main@example.com' })
+  ]).groups;
+  assert.deepEqual(Array.from(quota.demoGroups(groups, 'main@example.com')[0].accounts, item => item.id), ['t3-main']);
+});
+
 test('reject invalid responses so the caller can retain the last successful snapshot', () => {
   for (const payload of ['null', '{}', '{', JSON.stringify({ accounts: [], generated_at: 'invalid' })]) {
     assert.throws(() => quota.parseDocument(payload));
